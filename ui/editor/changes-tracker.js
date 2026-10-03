@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import { rebindZoneAnim } from '../core/zone-animations.js';
 import { loadZoneSetting } from './settings.js';
+import { bridgeCall, bridgeOnline } from '../ffxi/bridge.js';
+import { pickGlbSource } from '../core/glb-import.js';
 
 // Generator-bound object animation carried by a copied placement (see core/zone-animations.js).
 // Node side: { sourceId, sourceDat, sourceOffset, newId, rotation, rotVelocity, rotationOrder }.
@@ -483,7 +485,7 @@ export async function loadChangesFromJson(data, label, { recordHistory = true } 
   // the SOURCE name. Mirrors Python _xi_prefixed (preserves a leading '_'/'#' for alpha-test).
   const _xiTarget = (raw) => {
     let s = (raw || '').replace(/\.\d+$/, '');
-    if (s.startsWith('xi_')) s = s.slice(5);   // legacy display prefix from older change-sets
+    if (s.startsWith('xi_')) s = s.slice(3);   // legacy display prefix from older change-sets
     return _deps.xiName(s);
   };
   // Reconcile an op:add against a placement ALREADY baked into the loaded DAT (same mesh
@@ -636,12 +638,13 @@ export async function loadChangesFromJson(data, label, { recordHistory = true } 
         // target 'xi_new_floor'), so match exact-or-startsWith. Only fall through to
         // (re-instantiate / GLB re-import) when NO un-adopted placement of this mesh remains.
         {
+          // Exact name first; the prefix fallback only accepts a trailing-digits suffix, so
+          // 'xi_pumpkin' can never adopt a baked 'xi_pumpkin_scary'.
           const tgt = _xiTarget(rec.sourceName || rec.name);
-          const cands = _deps.getPlacements().filter((p) => {
-            if (p.isEffect || adopted.has(p) || addedEntries.has(p)) return false;
-            const m = p.node.userData.placement?.meshId;
-            return m === tgt || (m && m.startsWith(tgt));
-          });
+          const pool = _deps.getPlacements().filter((p) => !p.isEffect && !adopted.has(p) && !addedEntries.has(p));
+          const meshOf = (p) => p.node.userData.placement?.meshId;
+          let cands = pool.filter((p) => meshOf(p) === tgt);
+          if (!cands.length) cands = pool.filter((p) => { const m = meshOf(p); return m && m.startsWith(tgt) && /^\d+$/.test(m.slice(tgt.length)); });
           if (cands.length) {
             let twin = cands[0];
             if (rec.pos && cands.length > 1) {
