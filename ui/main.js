@@ -2283,6 +2283,29 @@ if (settingsBtn) settingsBtn.onclick = () => toggleModal(settingsPanel, settings
 // These read and write .env through the bridge, the same as the first-run wizard.
 initSetupSettings();
 
+// Menu items that mirror a Settings → Editor checkbox (data-setting="<checkbox id>").
+// The checkbox stays the one owner of the setting: a click flips it and fires its own
+// change handler, and opening the menu reads back its checked / disabled state.
+function syncSettingMenuItems(menu) {
+  menu?.querySelectorAll('button[data-setting]').forEach((b) => {
+    const cb = document.getElementById(b.dataset.setting);
+    if (!cb) return;
+    b.classList.toggle('active', cb.checked);
+    b.disabled = cb.disabled;   // e.g. the player spawn marker without a server database
+  });
+}
+function wireSettingMenuItems(menu, close) {
+  menu?.querySelectorAll('button[data-setting]').forEach((b) => {
+    b.addEventListener('click', () => {
+      const cb = document.getElementById(b.dataset.setting);
+      if (!cb || cb.disabled) return;
+      cb.checked = !cb.checked;
+      cb.dispatchEvent(new Event('change'));
+      close();
+    });
+  });
+}
+
 // ── View dropdown menu ────────────────────────────────────────────────────────
 const viewBtn = document.getElementById('view-btn');
 const viewMenu = document.getElementById('view-menu');
@@ -2291,6 +2314,7 @@ function openViewMenu() {
   const r = viewBtn.getBoundingClientRect();
   viewMenu.style.left = r.left + 'px';
   viewMenu.style.top = (r.bottom + 6) + 'px';
+  syncSettingMenuItems(viewMenu);
   viewMenu.classList.add('open');
 }
 if (viewBtn && viewMenu) {
@@ -2354,6 +2378,30 @@ if (viewBtn && viewMenu) {
     resetWindows();
     closeViewMenu();
   };
+  wireSettingMenuItems(viewMenu, closeViewMenu);
+}
+
+// ── Options dropdown menu — editing toggles (paste offset, uniform scale, snapping) ──
+const optionsBtn = document.getElementById('options-btn');
+const optionsMenu = document.getElementById('options-menu');
+function closeOptionsMenu() { optionsMenu?.classList.remove('open'); }
+function openOptionsMenu() {
+  const r = optionsBtn.getBoundingClientRect();
+  optionsMenu.style.left = r.left + 'px';
+  optionsMenu.style.top = (r.bottom + 6) + 'px';
+  syncSettingMenuItems(optionsMenu);
+  optionsMenu.classList.add('open');
+}
+if (optionsBtn && optionsMenu) {
+  optionsBtn.onclick = (e) => {
+    e.stopPropagation();
+    optionsMenu.classList.contains('open') ? closeOptionsMenu() : openOptionsMenu();
+  };
+  document.addEventListener('pointerdown', (e) => {
+    if (optionsMenu.classList.contains('open') && !optionsMenu.contains(e.target) && e.target !== optionsBtn) closeOptionsMenu();
+  });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeOptionsMenu(); });
+  wireSettingMenuItems(optionsMenu, closeOptionsMenu);
 }
 
 // Cascade every floating window back on-screen from the top-left, XP-style —

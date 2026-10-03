@@ -4,7 +4,7 @@
   top: 12px;
   left: 66px;
   z-index: 10;
-  height: 40px;
+  height: 34px;
   display: flex;
   align-items: stretch;
   gap: 14px;
@@ -23,8 +23,8 @@
 .topbar button {
   display: flex;
   align-items: center;
-  padding: 10px 20px;
-  font-size: 15px;
+  padding: 6px 12px;
+  font-size: 14px;
   color: #ddd;
   background: transparent;
   border: none;
@@ -41,11 +41,11 @@
   background: linear-gradient(0deg, rgba(51, 51, 51, 1) 0%, rgba(77, 77, 77, 1) 100%);
 }
 
-/* Quick action (Publish) — lives in the right-hand nav group, beside the bridge dot. */
+/* Quick action (Publish) — lives in the right-hand nav group, beside the bridge dot.
+   Padding and font size come from `.topbar button`, like the other nav buttons. */
 .topbar .quick-btn {
-  padding: 10px 16px;
   cursor: pointer;
-  font: 600 14px Roboto, sans-serif;
+  font-weight: 600;
 }
 .topbar .quick-btn span:first-child {
   font-size: 18px;
@@ -112,8 +112,8 @@
 }
 .bridge-dot::before {
   content: '';
-  width: 10px;
-  height: 10px;
+  width: 8px;
+  height: 8px;
   border-radius: 50%;
   background: #57d06a; /* connected = green */
   box-shadow: 0 0 6px #57d06a;
@@ -324,10 +324,10 @@
   flex-direction: column;
   min-width: 190px;
   padding: 4px;
-  background: #232329f7;
-  border: 1px solid #3a3a44;
-  border-radius: 4px;
-  box-shadow: 0 10px 36px #000b;
+  background: linear-gradient(0deg, rgb(33, 33, 33) 0%, rgb(51, 51, 51) 100%);
+  border: 1px solid #000;
+  border-radius: 5px;
+  box-shadow: 0 1px 3px #000;
   backdrop-filter: blur(6px);
 }
 .menu.open {
@@ -369,8 +369,8 @@
 }
 .menu .menu-sep {
   height: 1px;
-  margin: 4px 6px;
-  background: #3a3a44;
+  margin: 4px -4px;
+  background: rgb(53 53 53);
 }
 .menu .menu-label {
   padding: 6px 12px 2px;
@@ -428,10 +428,10 @@
   flex-direction: column;
   min-width: 170px;
   padding: 4px;
-  background: #232329f7;
-  border: 1px solid #3a3a44;
-  border-radius: 4px;
-  box-shadow: 0 10px 36px #000b;
+  background: linear-gradient(0deg, rgb(33, 33, 33) 0%, rgb(51, 51, 51) 100%);
+  border: 1px solid #000;
+  border-radius: 5px;
+  box-shadow: 0 1px 3px #000;
   backdrop-filter: blur(6px);
   z-index: 26;
 }

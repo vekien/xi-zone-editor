@@ -706,7 +706,7 @@ async function loadSettingsValues() {
   syncPlayerMarkerAvailability(!!st?.serverOk || db?.source === 'override');
 }
 
-/** Enable/disable Settings → Editor → "Show player spawn marker". */
+/** Enable/disable Settings → Editor → "Show Player Spawn Marker" (View mirrors it on open). */
 function syncPlayerMarkerAvailability(hasServer) {
   const cb = document.getElementById('toggle-show-player');
   if (!cb) return;

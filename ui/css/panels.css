@@ -498,11 +498,16 @@
   display: flex;
   align-items: center;
   gap: 6px;
-  padding: 3px 0;
+  padding: 2px 0;
   border-bottom: 1px solid #2a2a31;
 }
+/* Size explicitly — the generic `.panel input { height: 30px }` would otherwise set the row height. */
 .subarea-list .subarea-vis {
+  width: 14px;
+  height: 14px;
+  margin: 0;
   accent-color: #7eb8f7;
+  color-scheme: dark;
   cursor: pointer;
   flex: 0 0 auto;
 }
@@ -533,9 +538,10 @@
 }
 .subarea-list .subarea-focus {
   flex: 0 0 auto;
-  width: 22px;
-  height: 20px;
+  width: 20px;
+  height: 18px;
   padding: 0;
+  font-size: 12px;
   line-height: 1;
   border: 1px solid #3a3a44;
   border-radius: 4px;

@@ -146,6 +146,7 @@
         <button id="projects-btn" title="Back to the Projects launcher">Projects</button>
         <button id="changes-btn">Changes <span id="changes-badge" class="hidden changes-badge">0</span></button>
         <button id="view-btn" title="Viewport display toggles">View</button>
+        <button id="options-btn" title="Editing options — paste, scale, snapping">Options</button>
       </div>
       <div class="topbar-group">
         <button id="tools-btn" title="Zone tools">Tools</button>
@@ -228,18 +229,31 @@
       <button data-action="help" title="Controls, shortcuts, and about"><span class="material-symbols-outlined">help</span>Help</button>
     </div>
 
-    <!-- View dropdown menu — viewport display toggles -->
+    <!-- View dropdown menu — viewport display toggles. Labels match Settings → Editor;
+         data-setting items flip that Settings checkbox (see wireSettingMenuItems). -->
     <div id="view-menu" class="menu">
       <button data-action="grid"><span class="material-symbols-outlined">grid_on</span>Grid</button>
-      <button data-action="center"><span class="material-symbols-outlined">my_location</span>Center</button>
-      <button data-action="sel-outline"><span class="material-symbols-outlined">select</span>Selected Outline</button>
-      <button data-action="hover-outline"><span class="material-symbols-outlined">ads_click</span>MouseOver Outline</button>
+      <button data-action="center"><span class="material-symbols-outlined">my_location</span>Show Map Center</button>
+      <button data-setting="toggle-show-player"><span class="material-symbols-outlined">person_pin_circle</span>Show Player Spawn Marker</button>
       <button data-action="wireframe"><span class="material-symbols-outlined">grid_4x4</span>Wireframe</button>
+      <button data-setting="toggle-vfx-icons"><span class="material-symbols-outlined">flare</span>Show VFX Icons</button>
       <button data-action="play-anim" title="Play the zone's object animations — generator-driven placements (windmill blades and the like) spin as they do in the client. Off shows their static DAT pose."><span class="material-symbols-outlined">animation</span>Play Animations</button>
+      <div class="menu-sep"></div>
+      <button data-action="sel-outline"><span class="material-symbols-outlined">select</span>Show Selected Outline</button>
+      <button data-action="hover-outline"><span class="material-symbols-outlined">ads_click</span>Show MouseOver Outline</button>
+      <button data-setting="toggle-front-normal" title="Arrow = the side visible in-game"><span class="material-symbols-outlined">arrow_outward</span>Show Face Normal</button>
       <div class="menu-sep"></div>
       <button data-action="perf"><span class="material-symbols-outlined">speed</span>Performance</button>
       <div class="menu-sep"></div>
       <button data-action="reset-windows" title="Move every floating window back on-screen, cascaded from the top-left"><span class="material-symbols-outlined">grid_goldenratio</span>Reset Windows</button>
+    </div>
+
+    <!-- Options dropdown menu — editing toggles, each mirroring its Settings → Editor checkbox -->
+    <div id="options-menu" class="menu">
+      <button data-setting="toggle-paste-offset" title="On: pasted copies land slightly offset. Off: paste keeps the exact same position."><span class="material-symbols-outlined">content_paste_go</span>Offset on Copy &amp; Paste</button>
+      <button data-setting="toggle-scale-uniform"><span class="material-symbols-outlined">fit_screen</span>Scale Uniformly</button>
+      <button data-setting="toggle-copy-transform-scale"><span class="material-symbols-outlined">aspect_ratio</span>Include Scale in Transform Copy</button>
+      <button data-setting="toggle-snap-on-shift" title="When on, snapping only activates while holding Shift."><span class="material-symbols-outlined">shift</span>Snap on Shift</button>
     </div>
 
     <!-- Tools dropdown menu -->
@@ -470,13 +484,13 @@
             <div class="spane-grouphead">Viewport</div>
             <div class="form-row"><label class="check"><input type="checkbox" id="toggle-grid" checked /> Grid</label></div>
             <div class="form-row"><label class="check"><input type="checkbox" id="toggle-map-center" checked /> Show Map Center</label></div>
-            <div class="form-row"><label class="check" title="Show a 'PLAYER' disc in the viewport at the spawn position read live from the database (chars.pos_x/y/z for the charid in the Database panel's spawn bar). Lets you keep collision under where the player lands."><input type="checkbox" id="toggle-show-player" /> Show player spawn marker</label></div>
+            <div class="form-row"><label class="check" title="Show a 'PLAYER' disc in the viewport at the spawn position read live from the database (chars.pos_x/y/z for the charid in the Database panel's spawn bar). Lets you keep collision under where the player lands."><input type="checkbox" id="toggle-show-player" /> Show Player Spawn Marker</label></div>
             <div class="form-row">
               <label class="check"><input type="checkbox" id="toggle-axis-gizmo" checked /> Axis Gizmo</label>
               <p class="spane-hint">X/Y/Z orientation, bottom-left</p>
             </div>
             <div class="form-row"><label class="check"><input type="checkbox" id="toggle-wire" /> Wireframe <input type="color" id="wire-color" value="#000000" title="Wireframe colour" class="swatch" /></label></div>
-            <div class="form-row"><label class="check"><input type="checkbox" id="toggle-vfx-icons" checked /> VFX icons</label></div>
+            <div class="form-row"><label class="check"><input type="checkbox" id="toggle-vfx-icons" checked /> Show VFX Icons</label></div>
             <div class="form-row"><label class="setting-row">VFX icon size <span id="vfx-icon-size-val">35px</span><input type="range" id="vfx-icon-size" min="10" max="80" step="5" value="35" /></label></div>
             <div class="form-row"><label class="setting-row">Undo limit <input type="number" id="undo-limit" min="0" step="1" value="100" /></label><p class="spane-hint">Commands kept for this browser session. 0 disables undo history.</p></div>
             <div class="form-row"><div class="swatch-row">Background <input type="color" id="bg-color" value="#151515" class="swatch" title="Viewport background colour" /> <button id="bg-reset" title="Reset to default (#151515)">Reset</button></div></div>

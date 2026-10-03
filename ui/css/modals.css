@@ -8,11 +8,11 @@
   width: 340px;
   max-height: 70vh;
   overflow: hidden;
-  background: #111;
+  background: rgb(0 0 0 / 70%);
   border: 1px solid #000;
   border-radius: 12px;
   box-shadow: 0 0 30px -15px rgba(0, 0, 0, 0.7);
-  backdrop-filter: blur(6px);
+  backdrop-filter: blur(15px);
 }
 
 .modal.open {
