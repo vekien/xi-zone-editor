@@ -464,24 +464,38 @@ export async function refreshGlbModel(p) {
   if (!bridgeOnline()) { _deps.setStatus('Refresh needs the backend online.', true); return; }
   _deps.setStatus(`refreshing ${node.name} from origin…`);
 
-  let bytes = null;
+  let bytes = null, b64 = null;
   try {
     const a = await bridgeCall('zone.getAsset', { glb: origin });
     if (a && a.ok && a.bytesBase64) {
-      const bin = atob(a.bytesBase64), u = new Uint8Array(bin.length);
+      b64 = a.bytesBase64;
+      const bin = atob(b64), u = new Uint8Array(bin.length);
       for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i);
       bytes = u.buffer;
     }
   } catch (e) { console.warn('[refresh glb] origin read failed', e); }
   if (!bytes) { _deps.setStatus(`Origin file missing: ${origin}`, true); return; }
 
+  // The workspace copy is what reload and Publish read — without it the refresh is display-only.
+  // Reuse the bridge's base64 as-is (re-encoding via String.fromCharCode(...bytes) overflows the
+  // call stack on any real-sized GLB).
   const bare = g.fileName || origin.split(/[\\/]/).pop();
   const currentZoneUrl = _currentZoneUrl();
   if (currentZoneUrl && bare) {
     try {
-      const b64 = btoa(String.fromCharCode(...new Uint8Array(bytes)));
       await bridgeCall('zone.putAsset', { zone: currentZoneUrl, name: bare, bytesBase64: b64 });
-    } catch (e) { console.warn('[refresh glb] workspace copy failed', e); }
+    } catch (e) {
+      console.error('[refresh glb] workspace copy failed', e);
+      _deps.setStatus(`Refresh failed — could not copy ${bare} into the project: ${e.message}`, true);
+      return;
+    }
+  }
+  // Autosave re-uploads each GLB add from the in-memory File on its node; any instance still
+  // holding the pre-refresh File would write the old bytes back over the copy just made.
+  const fresh = new File([bytes], bare);
+  for (const q of _placements()) {
+    const qg = q.node?.userData?.glbImport;
+    if (qg && qg.fileName === bare) qg.file = fresh;
   }
 
   let wrap;
@@ -529,13 +543,41 @@ export async function importGlbViaPicker() {
   for (const h of handles) { try { await importGlbModel(await h.getFile(), h); } catch (e) { console.error('[import glb]', e); } }
 }
 
-// FFXI-space point ~10 units in front of the camera (where fresh imports/pastes land).
+// FFXI-space point ~10 units in front of the camera (where text planes land, and imports
+// when the placement trace hits nothing).
 export function inFrontOfCamera() {
   const camera = _camera();
   const zoneRoot = _zoneRoot();
   const p = camera.position.clone().add(camera.getWorldDirection(new THREE.Vector3()).multiplyScalar(10));
   zoneRoot.worldToLocal(p);
   return p;
+}
+
+// Placement trace: the FFXI-space point where the camera's centre ray first hits visible
+// world geometry (a zone mesh or a placed object), so a fresh import lands ON what you're
+// looking at instead of floating a fixed distance out. Nothing hit (open sky) falls back
+// to inFrontOfCamera().
+const _traceRay = new THREE.Raycaster();
+export function surfaceAheadOfCamera() {
+  const zoneRoot = _zoneRoot();
+  const placementSet = _placementSet();
+  _traceRay.setFromCamera({ x: 0, y: 0 }, _camera());
+  for (const h of _traceRay.intersectObject(zoneRoot, true)) {
+    if (!h.object.isMesh) continue;
+    // three.js Raycaster ignores `.visible` — can't land on what you can't see.
+    let node = null, hidden = false;
+    for (let n = h.object; n; n = n.parent) {
+      if (n.visible === false) { hidden = true; break; }
+      if (!node && placementSet.has(n)) node = n;
+    }
+    if (hidden || !node) continue;
+    // Only solid world geometry is a surface — not the sky dome, VFX, markers, mobs,
+    // sounds, or the collision / far-LOD / subarea overlays.
+    const p = _placements().find((q) => q.node === node);
+    if (!p || p.isSky || p.isEffect || p.isMarker || p.isMob || p.isSound || p.isCollisionPrimitive || p.kind) continue;
+    return zoneRoot.worldToLocal(h.point.clone());
+  }
+  return inFrontOfCamera();
 }
 
 export async function importGlbModel(file, handle = null, sourcePath = null) {
@@ -556,7 +598,7 @@ export async function importGlbModel(file, handle = null, sourcePath = null) {
     const priorMeshId = prior.node.userData?.placement?.meshId || meshId;
     const node = prior.node.clone(true);
     node.rotation.order = 'ZYX';
-    node.position.copy(inFrontOfCamera());
+    node.position.copy(surfaceAheadOfCamera());
     node.quaternion.copy(prior.node.quaternion);
     node.scale.copy(prior.node.scale);
     node.updateMatrix();
@@ -580,7 +622,7 @@ export async function importGlbModel(file, handle = null, sourcePath = null) {
   const pnode = new THREE.Group();
   pnode.rotation.order = 'ZYX';
   pnode.add(wrap);
-  pnode.position.copy(inFrontOfCamera());
+  pnode.position.copy(surfaceAheadOfCamera());
   pnode.updateMatrix();
 
   pnode.name = uniquePlacementName(meshId);
