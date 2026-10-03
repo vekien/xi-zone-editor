@@ -3,6 +3,7 @@
 // decoding from DAT, and allows pre-exported audio to be used for quick auditions.
 
 import { bridgeCall, exportsUrl } from './bridge.js';
+import { fileToBase64 } from '../editor/utils.js';
 
 // Try to load a music file: first checks for a .wav export, then falls back to bridge decode.
 // Returns { ok: true, wavBase64, duration?, ... } on success, or throws on failure.
@@ -13,8 +14,9 @@ export async function decodeBgmWithExportFallback(musicId) {
   try {
     const resp = await fetch(wavUrl, { cache: 'no-store' });
     if (resp.ok) {
-      const arrayBuffer = await resp.arrayBuffer();
-      const wavBase64 = btoa(String.fromCharCode(...new Uint8Array(arrayBuffer)));
+      // FileReader, not btoa(String.fromCharCode(...bytes)) — spreading a real-sized WAV
+      // overflows the call stack, which silently dropped every export to the bridge decode.
+      const wavBase64 = await fileToBase64(await resp.blob());
       // Extract duration from WAV header if possible (this is a simplified approach;
       // more robust parsing would read the format chunk and calculate from byte rate).
       return { ok: true, wavBase64, format: 'wav (exported)', duration: null };
@@ -35,8 +37,7 @@ export async function decodeSfxWithExportFallback(soundId) {
   try {
     const resp = await fetch(wavUrl, { cache: 'no-store' });
     if (resp.ok) {
-      const arrayBuffer = await resp.arrayBuffer();
-      const wavBase64 = btoa(String.fromCharCode(...new Uint8Array(arrayBuffer)));
+      const wavBase64 = await fileToBase64(await resp.blob());
       return { ok: true, wavBase64, format: 'wav (exported)', duration: null };
     }
   } catch (e) {
