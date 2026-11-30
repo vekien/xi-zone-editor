@@ -3,6 +3,8 @@ import { rebindZoneAnim } from '../core/zone-animations.js';
 import { loadZoneSetting } from './settings.js';
 import { bridgeCall, bridgeOnline } from '../ffxi/bridge.js';
 import { pickGlbSource } from '../core/glb-import.js';
+import { snapshotMeshTints, loadMeshTints, meshTintCount } from '../core/mesh-tint.js';
+import { snapshotMeshTags, loadMeshTags, meshTagCount } from '../core/mesh-tags.js';
 
 // Generator-bound object animation carried by a copied placement (see core/zone-animations.js).
 // Node side: { sourceId, sourceDat, sourceOffset, newId, rotation, rotVelocity, rotationOrder }.
@@ -34,7 +36,7 @@ export let changeSeq = 0;
 // Signature tracking
 export let lastSavedSig = '';
 export let lastSavedHadContent = false;
-export const _changeSig = (snap) => JSON.stringify([snap.placements, snap.vfx, snap.markers, snap.textPlanes, snap.collisions, snap.visibility, snap.locks, snap.categorySets, snap.categories, snap.stripInteractions, snap.footsteps]);
+export const _changeSig = (snap) => JSON.stringify([snap.placements, snap.vfx, snap.markers, snap.textPlanes, snap.collisions, snap.visibility, snap.locks, snap.categorySets, snap.categories, snap.stripInteractions, snap.footsteps, snap.meshTints, snap.meshTags]);
 export function setLastSavedSig(s, hadContent = false) { lastSavedSig = s; lastSavedHadContent = hadContent; }
 export function markSaved(snap) { const s = snap || snapshotChanges(); lastSavedSig = _changeSig(s); lastSavedHadContent = snapshotHasContent(s); }
 
@@ -287,10 +289,14 @@ export function snapshotChanges() {
   if (Object.keys(_deps.getMusicChanges()).length) out.music = { ..._deps.getMusicChanges() };   // zone BGM slot changes (DB-bound)
   if (_deps.getStripInteractions().length) out.stripInteractions = [..._deps.getStripInteractions()];   // remove 0x36 sub-areas/zone-lines on Publish
   if (_deps.getFootstepSourceZone()) out.footsteps = { sourceZone: _deps.getFootstepSourceZone() };
+  const meshTints = snapshotMeshTints();   // per-model colour tints, baked into vertex colours on Publish
+  if (meshTints) out.meshTints = meshTints;
+  const meshTags = snapshotMeshTags();     // per-model renderer tags (VanaCore); {} = remove them all
+  if (meshTags) out.meshTags = meshTags;
   return out;
 }
 export const snapshotHasContent = (s) =>
-  !!(s && ((s.placements && s.placements.length) || (s.vfx && s.vfx.length) || (s.markers && s.markers.length) || (s.textPlanes && s.textPlanes.length) || (s.collisions && s.collisions.length) || (s.sounds && s.sounds.length) || (s.mobs && s.mobs.length) || (s.music && Object.keys(s.music).length) || (s.stripInteractions && s.stripInteractions.length) || s.footsteps?.sourceZone));
+  !!(s && ((s.placements && s.placements.length) || (s.vfx && s.vfx.length) || (s.markers && s.markers.length) || (s.textPlanes && s.textPlanes.length) || (s.collisions && s.collisions.length) || (s.sounds && s.sounds.length) || (s.mobs && s.mobs.length) || (s.music && Object.keys(s.music).length) || (s.stripInteractions && s.stripInteractions.length) || s.footsteps?.sourceZone || (s.meshTints && Object.keys(s.meshTints).length) || s.meshTags));
 
 
 // loadChangesFromJson
@@ -301,6 +307,8 @@ export async function loadChangesFromJson(data, label, { recordHistory = true } 
   _deps.clearZoneBgmKey(); _deps.renderZoneMusic();
   _deps.setFootstepSourceZone((data && data.footsteps && typeof data.footsteps === 'object') ? (data.footsteps.sourceZone || '') : '');
   _deps.syncFootstepSourceUI();
+  loadMeshTints(data?.meshTints);   // per-model colour tints: zone-level like footsteps, so before the early-outs
+  loadMeshTags(data?.meshTags);     // per-model renderer tags, the same
   // "Remove sub-areas + zone lines" is a zone-level flag (restored even if it's the only change,
   // hence before the early-out below). syncStripVisual re-hides interiors once they finish loading.
   _deps.setStripInteractions(data?.stripInteractions);
@@ -327,7 +335,7 @@ export async function loadChangesFromJson(data, label, { recordHistory = true } 
   // Drop only literal same-instance double-records (same uid + TRS); distinct overlapping copies
   // (same xiId group, own uid) are real objects and survive. See dedupePlacementAdds.
   const plRecs = dedupePlacementAdds(plIn);
-  if (!plRecs.length && !fxIn.length && !markersIn.length && !collisionsIn.length && !textPlanesIn.length && !_deps.getFootstepSourceZone()) { _deps.setStatus(`load: no changes in ${label}`, true); return; }
+  if (!plRecs.length && !fxIn.length && !markersIn.length && !collisionsIn.length && !textPlanesIn.length && !_deps.getFootstepSourceZone() && !meshTintCount() && !meshTagCount()) { _deps.setStatus(`load: no changes in ${label}`, true); return; }
 
   const jsonZone = (data?.zone || '').replace(/^game\//, '');
   const curZone = (_deps.getCurrentZoneUrl() || '').replace(/^game\//, '');
@@ -813,9 +821,9 @@ export async function loadChangesFromJson(data, label, { recordHistory = true } 
   }
 
   if (!ops.length && !markersIn.length && !collisionsIn.length && !textPlanesIn.length) {
-    if (_deps.getFootstepSourceZone()) {
+    if (_deps.getFootstepSourceZone() || meshTintCount() || meshTagCount()) {
       _deps.updateChangesUI();
-      _deps.setStatus(`load: footstep source restored from ${label}`);
+      _deps.setStatus(`load: ${_deps.getFootstepSourceZone() ? 'footstep source' : meshTintCount() ? 'colour tints' : 'tags'} restored from ${label}`);
       return;
     }
     _deps.setStatus(`load: nothing applied${skipped.length ? ` — ${skipped.length} skipped` : ''}`, true);

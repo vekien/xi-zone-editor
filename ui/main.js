@@ -165,6 +165,8 @@ import {
   linkGlbOrigin, pastedEffectName, effectSourcePrefix, pickGlbSource,
   glbWorkspaceKey, glbFilePathOf,
 } from './core/glb-import.js';
+import { initMeshTint, bindMeshTints, meshTintCount, meshTintChangeRows, markMeshTintsPublished, updateTintPanel } from './core/mesh-tint.js';
+import { initMeshTags, bindMeshTags, meshTagCount, meshTagChangeRows, markMeshTagsPublished, updateTagsPanel } from './core/mesh-tags.js';
 import {
   initObjectList, buildObjectList, openContextMenu, hideRowContextMenu,
   renderHotkeyBar, restoreGroups, restoreCategories, restoreHotkeys,
@@ -1243,6 +1245,8 @@ async function loadZone(url, { baseDat = (getMode() === 'base'), hd = (getMode()
   loadZoneAnimations(datBuf);   // generators that draw + animate placed objects (BlockID-bound)
   const texMap = buildTextures(textures); // FFXI name -> three.js DataTexture (same keys)
   templates = buildMeshTemplates(meshes, texMap);
+  bindMeshTints(templates, meshes, { base: baseDat });   // per-model colour tints (restored with the change-set)
+  bindMeshTags(datBuf, templates);                       // per-model renderer tags (the DAT's own, then the change-set's)
 
   // FFXI is left-handed; convert to display space: 180° about X (quaternion x,y,z,w = 1,0,0,0)
   // + flip both X and Z (scale -1,1,-1).  Net = Rz(180°) = diag(-1,-1,1): negates X and Y,
@@ -1511,7 +1515,7 @@ function deleteSelected() {
     if (selected && !isLocked(selected)) transform.attach(selected.node); else transform.detach();
     if (!selected) selectionEl.textContent = 'nothing selected';
     rebuildSelectionOutline(); updateSelectionReadout(); updateSelectionOutline();
-    updateMarkerDetailsPanel(); updateGlbDetailsPanel(); updateCollisionDetailsPanel(); updateSoundDetailsPanel();
+    updateMarkerDetailsPanel(); updateGlbDetailsPanel(); updateCollisionDetailsPanel(); updateSoundDetailsPanel(); updateTintPanel(); updateTagsPanel();
     buildObjectList();
   };
   const restore = () => {
@@ -1531,7 +1535,7 @@ function deleteSelected() {
     selected = states[states.length - 1].entry;
     if (selected && !isLocked(selected)) transform.attach(selected.node); else transform.detach();
     rebuildSelectionOutline(); updateSelectionReadout(); updateSelectionOutline();
-    updateMarkerDetailsPanel(); updateGlbDetailsPanel(); updateCollisionDetailsPanel(); updateSoundDetailsPanel();
+    updateMarkerDetailsPanel(); updateGlbDetailsPanel(); updateCollisionDetailsPanel(); updateSoundDetailsPanel(); updateTintPanel(); updateTagsPanel();
   };
 
   remove();
@@ -1753,7 +1757,8 @@ function updateChangesUI() {
   const musicEntries = Object.keys(musicChanges);
   const stripCount = stripActive() ? 1 : 0;
   const footstepCount = footstepSourceZone ? 1 : 0;
-  const total = list.length + markers.length + musicEntries.length + stripCount + footstepCount;
+  const tintCount = meshTintCount() + meshTagCount();
+  const total = list.length + markers.length + musicEntries.length + stripCount + footstepCount + tintCount;
   changesBadge.textContent = total;
   changesBadge.classList.toggle('hidden', total === 0);
   if (exportJsonBtn) exportJsonBtn.disabled = total === 0;
@@ -1794,8 +1799,9 @@ function updateChangesUI() {
   // "Remove sub-areas + zone lines" — a single zone-level entry, shown when unfiltered.
   const showStrip = stripCount && !cfType && (!needle || 'sub-areas zone lines'.includes(needle));
   const showFootsteps = footstepCount && !cfType && (!needle || 'footsteps footstep source sound sfx'.includes(needle));
+  const tintRows = (!cfType || cfType === 'OBJECT') ? [...meshTintChangeRows(needle), ...meshTagChangeRows(needle)] : [];   // per-model colour tints + renderer tags
 
-  if (!filteredList.length && !filteredMarkers.length && !filteredMusic.length && !showStrip && !showFootsteps) {
+  if (!filteredList.length && !filteredMarkers.length && !filteredMusic.length && !showStrip && !showFootsteps && !tintRows.length) {
     changesList.innerHTML = '<div class="empty">No changes match the current filter</div>';
     return;
   }
@@ -1821,6 +1827,8 @@ function updateChangesUI() {
     });
     changesList.appendChild(row);
   }
+
+  for (const row of tintRows) changesList.appendChild(row);
 
   if (filteredList.length) {
     const table = document.createElement('table');
@@ -3869,6 +3877,8 @@ async function applyToGame() {
   }
   CACHE_BUST = Date.now();   // publish rewrote the DAT → bust the browser cache so a
                              // Production/HD-mode reload shows the new bytes
+  markMeshTintsPublished();   // the DAT now carries the model tints (the bridge records the same)
+  markMeshTagsPublished();
   // The backend auto-names pasted effects on their first Publish and reports the ids; pin them on
   // the entries so the next snapshot carries `new_id` and a reload adopts the baked copies by id.
   if (stdR && stdR.vfx && Array.isArray(stdR.vfx.addIds)) {
@@ -4055,7 +4065,7 @@ async function resetCollision() {
     if (!selected) { selectionEl.textContent = 'nothing selected'; clearSelectionOutline(); updateSelectionOutline(); }
   }
   rebuildSelectionOutline(); updateSelectionReadout(); updateSelectionOutline();
-  updateMarkerDetailsPanel(); updateGlbDetailsPanel(); updateCollisionDetailsPanel(); updateSoundDetailsPanel();
+  updateMarkerDetailsPanel(); updateGlbDetailsPanel(); updateCollisionDetailsPanel(); updateSoundDetailsPanel(); updateTintPanel(); updateTagsPanel();
   clearHistory();
   buildObjectList();
   updateChangesUI();
@@ -5350,7 +5360,7 @@ initSelection({
   openContextMenu,
   updateSpawnWarning,
   updateMarkerDetailsPanel,
-  updateGlbDetailsPanel,
+  updateGlbDetailsPanel: () => { updateGlbDetailsPanel(); updateTintPanel(); updateTagsPanel(); },
   updateCollisionDetailsPanel,
   updateSoundDetailsPanel,
   updateSfxPlayUI,
@@ -5366,6 +5376,28 @@ initSelection({
   csToggleActorSelection,
   csClearActorSelection,
   getMode,
+});
+
+// Per-model colour tint: selection panel → Colour (sliders + Match colour). See core/mesh-tint.js.
+initMeshTint({
+  canvas, renderer,
+  getZoneRoot:     () => zoneRoot,
+  getActiveCamera: getActiveViewportCamera,
+  clientToNdc,
+  getSelected:     () => selected,
+  getPlacements:   () => placements,
+  isInitAnchor,
+  select, focusSelected,
+  updateChangesUI, setStatus,
+});
+
+// Per-model renderer tags: selection panel → Tags. See core/mesh-tags.js.
+initMeshTags({
+  getSelected:   () => selected,
+  getPlacements: () => placements,
+  isInitAnchor,
+  select, focusSelected,
+  updateChangesUI, setStatus,
 });
 
 canvas.addEventListener('pointerdown', onPointerDown);

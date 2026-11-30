@@ -337,6 +337,29 @@
         <p class="spane-hint">Visible from both sides in-game</p>
       </div>
 
+      <!-- Type-specific: model colour (scales the mesh's baked vertex colours on Publish) -->
+      <div id="tint-details" class="sel-section tint-details">
+        <div class="mdet-head">Colour</div>
+        <div class="tint-row"><span class="k">brightness</span><input id="tint-bright" type="range" min="0.5" max="1.5" step="0.01" value="1" /><span class="tint-val">1.00</span></div>
+        <div class="tint-row"><span class="k">red</span><input id="tint-r" type="range" min="0.5" max="1.5" step="0.01" value="1" /><span class="tint-val">1.00</span></div>
+        <div class="tint-row"><span class="k">green</span><input id="tint-g" type="range" min="0.5" max="1.5" step="0.01" value="1" /><span class="tint-val">1.00</span></div>
+        <div class="tint-row"><span class="k">blue</span><input id="tint-b" type="range" min="0.5" max="1.5" step="0.01" value="1" /><span class="tint-val">1.00</span></div>
+        <div class="tint-btns">
+          <button id="tint-match" class="tint-btn" title="Then click the surface this model should match, e.g. the wall brick next to it"><span class="material-symbols-outlined">colorize</span>Match colour</button>
+          <button id="tint-reset" class="tint-btn" title="Back to the original colours">Reset</button>
+        </div>
+        <p class="tint-msg" id="tint-msg"></p>
+        <p class="spane-hint" id="tint-note"></p>
+      </div>
+
+      <!-- Type-specific: renderer tags (stored in the DAT for VanaCore; the game ignores them) -->
+      <div id="tags-details" class="sel-section tags-details">
+        <div class="mdet-head">Tags</div>
+        <input id="tags-input" type="text" spellcheck="false" autocomplete="off" placeholder="mirror, reflect=0.9" title="Words are tags, key=value are properties; separate with commas" />
+        <p class="tags-msg" id="tags-msg"></p>
+        <p class="spane-hint" id="tags-note"></p>
+      </div>
+
       <!-- Type-specific: Text Plane -->
       <div id="textplane-details" class="sel-section textplane-details">
         <div class="mdet-head">Text Plane</div>
