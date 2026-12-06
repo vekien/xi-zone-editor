@@ -314,6 +314,12 @@
   top: max(60px, calc(50% - 150px));
   left: max(30px, calc(50% - 200px));
 }
+/* Above the blocking "Loading Changes" overlay (10100) and the projects launcher (10040-10060):
+   a confirm raised mid-replay has to stay clickable, or the replay waits on it forever.
+   !important beats the inline z-index bringToFront() sets on open and on every pointerdown. */
+.xi-dialog-panel.open {
+  z-index: 10500 !important;
+}
 .xi-dlg-body {
   display: flex;
   flex-direction: column;

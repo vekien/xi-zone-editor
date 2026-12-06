@@ -299,8 +299,18 @@ export const snapshotHasContent = (s) =>
   !!(s && ((s.placements && s.placements.length) || (s.vfx && s.vfx.length) || (s.markers && s.markers.length) || (s.textPlanes && s.textPlanes.length) || (s.collisions && s.collisions.length) || (s.sounds && s.sounds.length) || (s.mobs && s.mobs.length) || (s.music && Object.keys(s.music).length) || (s.stripInteractions && s.stripInteractions.length) || s.footsteps?.sourceZone || (s.meshTints && Object.keys(s.meshTints).length) || s.meshTags));
 
 
+// The bridge's per-zone workspace key for a zone URL (mirrors xi_bridge._zone_rel + _zone_key):
+// game/ and game-hd/ name the same zone, slashes either way, extension dropped, and case folded
+// because the workspace folders live on a case-insensitive filesystem.
+const zoneKeyOf = (url) => (url || '').replace(/\\/g, '/').trim()
+  .replace(/^game-hd\//, '').replace(/^game\//, '')
+  .replace(/\.[^./]*$/, '').toLowerCase();
+
 // loadChangesFromJson
-export async function loadChangesFromJson(data, label, { recordHistory = true } = {}) {
+// checkZone: ask before applying a change-set saved for another zone. Callers replaying the
+// zone's OWN saved workspace pass false: the bridge picked that file by the loaded zone, so a
+// stale `zone` field in it (e.g. a Duplicate Zone copy naming the source) is not a mismatch.
+export async function loadChangesFromJson(data, label, { recordHistory = true, checkZone = true } = {}) {
   if (!_deps.getZoneRoot()) { _deps.setStatus('load a zone first', true); return; }
   // Music slot changes ride along the change-set (DB-bound, applied on Publish in Phase B).
   _deps.setMusicChanges((data && data.music && typeof data.music === 'object') ? { ...data.music } : {});
@@ -339,7 +349,7 @@ export async function loadChangesFromJson(data, label, { recordHistory = true } 
 
   const jsonZone = (data?.zone || '').replace(/^game\//, '');
   const curZone = (_deps.getCurrentZoneUrl() || '').replace(/^game\//, '');
-  if (jsonZone && curZone && jsonZone !== curZone &&
+  if (checkZone && jsonZone && curZone && zoneKeyOf(jsonZone) !== zoneKeyOf(curZone) &&
       !await _deps.xi_confirm('Zone Mismatch', `This change-set targets ${jsonZone}, but the loaded zone is ${curZone}.\n\nApply anyway?`, 'Apply')) return;
 
   // Index the current scene. Objects by meshId (first occurrence — for modify).

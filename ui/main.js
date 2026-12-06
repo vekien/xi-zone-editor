@@ -3229,7 +3229,7 @@ async function refreshZoneState() {
     try { await subAreasLoadPromise; } catch { /* interior load failure is non-fatal for the replay */ }
     if (!isCleanMode() && !snapshotHasContent(snapshotChanges())) {
       // Edit and View both show your saved changes — replay them onto the fresh scene.
-      if (savedHasContent) await loadChangesFromJson(ch, '(restored from save)', { recordHistory: false });
+      if (savedHasContent) await loadChangesFromJson(ch, '(restored from save)', { recordHistory: false, checkZone: false });
       if (hasViewState) applyWorkspaceViewState(ch);
     } else if (isCleanMode()) {
       setModeReplayPending(ch);   // stash to restore when leaving a clean mode (Production/Base)

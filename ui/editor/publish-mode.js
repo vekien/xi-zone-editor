@@ -177,7 +177,7 @@ export async function setMode(newMode) {
       }
       if (willReplay && _snapshotHasContent(modeReplayPending)) {
         try {
-          await _loadChangesFromJson(modeReplayPending, '(restored)', { recordHistory: false });
+          await _loadChangesFromJson(modeReplayPending, '(restored)', { recordHistory: false, checkZone: false });
           if (_applyWorkspaceViewState) _applyWorkspaceViewState(modeReplayPending);
         } catch (e) { console.error('[restore]', e); }
         modeReplayPending = null;
