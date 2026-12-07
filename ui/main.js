@@ -339,7 +339,8 @@ function applyBackdrop() {
 }
 applyBackdrop();
 
-const camera = new THREE.PerspectiveCamera(60, 1, 0.1, 20000);
+const CAMERA_NEAR = 0.1, CAMERA_FAR = 20000;
+const camera = new THREE.PerspectiveCamera(60, 1, CAMERA_NEAR, CAMERA_FAR);
 camera.position.set(40, 30, 40);
 initFlyCamera({ camera, canvas, camValEl, loadSetting, saveSetting });
 
@@ -1381,6 +1382,8 @@ async function loadZone(url, { baseDat = (getMode() === 'base'), hd = (getMode()
   // Reset flat-mode material cache on zone load; re-apply if still active.
   _flatSavedMaterials.clear(); _flatNodeMaterials.clear();
   if (flatMode) applyFlatMode();
+  // Reset clip planes so a previous zone's framing/focus doesn't carry over.
+  camera.near = CAMERA_NEAR; camera.far = CAMERA_FAR; camera.updateProjectionMatrix();
   if (!restoreZoneCamera(url)) frameScene();
   updateChangesUI();
   applyClearCollisionPolicy();   // official zones (<400) → force Reset-Collision OFF + disabled
@@ -3059,7 +3062,6 @@ function focusSelected() {
   const back = camera.getWorldDirection(new THREE.Vector3()).negate(); // back along current view
   camera.position.copy(center).addScaledVector(back, dist);
   camera.lookAt(center);
-  camera.near = Math.max(dist / 1000, 0.05);
   camera.far = Math.max(camera.far, dist * 100);
   camera.updateProjectionMatrix();
 }

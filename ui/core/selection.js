@@ -688,8 +688,8 @@ export function frameScene() {
   const camera = D.camera;
   camera.position.copy(center).add(new THREE.Vector3(radius, radius * 0.9, radius));
   camera.lookAt(center);
-  camera.near = Math.max(radius / 500, 0.1);
-  camera.far = radius * 200;
+  // near stays at its boot value — scaling it with the zone clips close-up objects.
+  camera.far = Math.max(camera.far, radius * 200);
   camera.updateProjectionMatrix();
 }
 
