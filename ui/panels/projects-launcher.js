@@ -6,7 +6,7 @@
 // Deps are injected via initProjectsLauncher({ ... }) so this module stays
 // independent of main.js scope while still driving the full boot / project UX.
 
-import { bridgeCall, bridgeOnline, onBridgeStatus } from '../ffxi/bridge.js';
+import { bridgeCall, bridgeOnline, onBridgeStatus, setBridgeSessionInit } from '../ffxi/bridge.js';
 import { reopenWorkspaceSetup } from './setup-wizard.js';
 
 // ── Workspace config keys ─────────────────────────────────────────────────────
@@ -41,6 +41,8 @@ export function projectRoot(project) {
 
 // Point the backend's workspace reads/writes at a project folder ('' = clear project).
 async function setBackendProjectRoot(root) {
+  // Re-sent on reconnect — a restarted bridge (e.g. after Stop Publish) starts with no project.
+  setBridgeSessionInit('workspace.setActiveProject', { root: root || '' });
   if (!bridgeOnline()) return;
   try { await bridgeCall('workspace.setActiveProject', { root: root || '' }); } catch {}
 }

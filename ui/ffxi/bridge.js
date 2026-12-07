@@ -111,7 +111,13 @@ export function connectBridge() {
   let sock;
   try { sock = new WebSocket(url); } catch { scheduleRetry(); return; }
   ws = sock;
-  sock.onopen = () => { everConnected = true; attempts = 0; setOnline(true); };
+  sock.onopen = () => {
+    everConnected = true; attempts = 0;
+    // Replay session state first: the bridge handles a connection's messages in order, so
+    // everything the status listeners send below lands after it.
+    for (const [method, params] of sessionInit) bridgeCall(method, params).catch(() => {});
+    setOnline(true);
+  };
   sock.onmessage = (ev) => {
     let msg; try { msg = JSON.parse(ev.data); } catch { return; }
     const p = pending.get(msg.id);
@@ -142,7 +148,7 @@ function scheduleRetry() {
   setTimeout(connectBridge, RETRY_MS);
 }
 
-export function bridgeCall(method, params = {}, onLog = null, onStart = null) {
+export function bridgeCall(method, params = {}, onLog = null) {
   return new Promise((resolve, reject) => {
     if (!ws || ws.readyState !== WebSocket.OPEN) { reject(new Error('bridge offline')); return; }
     const id = nextId++;
@@ -154,13 +160,40 @@ export function bridgeCall(method, params = {}, onLog = null, onStart = null) {
     pending.set(id, entry);
     try {
       ws.send(JSON.stringify({ id, method, params }));
-      if (onStart) { try { onStart(id); } catch {} }
     } catch (e) { pending.delete(id); clearTimeout(entry.timer); reject(e); }
   });
 }
 
-export function bridgeCancel(id) {
-  if (id == null || !ws || ws.readyState !== WebSocket.OPEN) return false;
-  try { ws.send(JSON.stringify({ id: 0, method: '__cancel__', params: { cancelId: id } })); return true; }
-  catch { return false; }
+// Process-global bridge state (the active project root) dies with the bridge process.
+// Calls registered here are re-sent on every (re)connect, before any status listener runs,
+// so a restarted bridge reads/writes the same project folder. params null = forget.
+const sessionInit = new Map();
+export function setBridgeSessionInit(method, params) {
+  if (params == null) sessionInit.delete(method);
+  else sessionInit.set(method, params);
+}
+
+/**
+ * Kill the xi-tools bridge process — and whatever it's running, e.g. a publish — then
+ * start a fresh one and wait for it to reconnect. In-flight calls reject with
+ * "bridge disconnected". Desktop only: resolves false in a plain browser (no process
+ * to manage) or if the new bridge doesn't come back within `timeoutMs`.
+ */
+export async function restartBridge(timeoutMs = 30000) {
+  const invoke = window.__TAURI__?.core?.invoke;
+  if (!invoke) return false;
+  await invoke('bridge_stop');
+  await waitForStatus(false, 5000);   // let the old socket's close land before reconnecting
+  setBridgeUrl(await invoke('bridge_start'));
+  connectBridge();
+  return waitForStatus(true, timeoutMs);
+}
+
+function waitForStatus(want, timeoutMs) {
+  if (online === want) return Promise.resolve(true);
+  return new Promise((resolve) => {
+    let off = null;
+    const timer = setTimeout(() => { off(); resolve(false); }, timeoutMs);
+    off = onBridgeStatus((v) => { if (v === want && off) { clearTimeout(timer); off(); resolve(true); } });
+  });
 }

@@ -15,7 +15,7 @@ import { initUndoRedo, pushCommand, undo, redo, clearHistory, updateHistoryButto
 import { initFlyCamera, flyState, flySpeed, heldKeys, flyClock, WORLD_UP, FLY_SPEED_MIN, FLY_SPEED_MAX, flyUpdate, onFlyLook, endFlyLook, setFlySpeed, setFlyTarget, updateZoomSpeedUi, speedToSlider } from './viewport/fly-camera.js';
 import { initLighting, LIGHT_UNIFORMS_GLSL, litRGB_GLSL, applyFog_GLSL, BIAS, NO_BIAS, TH, ambientToColor, diffuseToColor, sunDirDisplay, applyDayColors, applyEnvironment } from './viewport/lighting.js';
 import { initZoneAnimations, loadZoneAnimations, clearZoneAnimations, bindPlacements, updateZoneAnimations, setPlayAnimations, isPlayingAnimations } from './core/zone-animations.js';
-import { connectBridge, bridgeOnline, onBridgeStatus, bridgeCall, bridgeCancel, setBridgeUrl, bridgeHttpUrl, exportsUrl, BRIDGE_HTTP_BASE } from './ffxi/bridge.js';
+import { connectBridge, bridgeOnline, onBridgeStatus, bridgeCall, restartBridge, setBridgeUrl, bridgeHttpUrl, exportsUrl, BRIDGE_HTTP_BASE } from './ffxi/bridge.js';
 import { runSetupWizard, initSetupSettings } from './panels/setup-wizard.js';
 
 /** Resolves when the Setup panel is done: xi-tools is up (or the user went offline),
@@ -3353,6 +3353,7 @@ let _bridgeEverOnline = false;
 let _bridgeOfflineNotified = false;
 let _bridgeOfflineTimer = null;
 let _bridgeOfflineDlgOpen = false;            // is the shown dialog the offline popup?
+let _bridgeRestarting = false;                // Stop Publish is killing + relaunching it on purpose
 function notifyBridgeOffline(wasConnected) {
   if (_bridgeOfflineNotified) return;          // one popup per offline episode
   _bridgeOfflineNotified = true;
@@ -3385,7 +3386,7 @@ onBridgeStatus((online) => {
   // Offline. Skip file:// — there's no backend by design and the editor never tries.
   if (location.protocol === 'file:') return;
   if (_bridgeEverOnline) {
-    notifyBridgeOffline(true);                // an established connection dropped
+    if (!_bridgeRestarting) notifyBridgeOffline(true);   // an established connection dropped
   } else {
     // Initial load: this listener fires offline synchronously before the socket has had
     // a chance to open. Wait out the bridge's connect-retry budget (~10s) before crying
@@ -3779,13 +3780,46 @@ initCopyPaste({
 // Settings → "Reset DAT before Publish":
 //   on  → reset to pristine .base first, then inject — clean/idempotent.
 //   off → apply onto the current DAT (matches `xi zone import-json`), accumulating.
-async function runPublishLeg(zoneUrl, snap, con, { hd = false, label = 'Standard Zone', onStart = null } = {}) {
+async function runPublishLeg(zoneUrl, snap, con, { hd = false, label = 'Standard Zone' } = {}) {
   con.log(`━━ Publish: ${label} ━━`);
   con.log(`${publishReset ? 'reset from pristine, then apply changes' : 'apply onto current DAT (no reset)'}…`);
   con.log('→ xi tools command: zone.export <<json>>');
   con.log('─'.repeat(60) + '\n');
   const params = { zone: zoneUrl, changes: snap, reset: publishReset, clearCollision: clearCollisionOnReset, debug: true, skipVersion: hd };
-  return bridgeCall('zone.export', params, con.log, onStart);
+  return bridgeCall('zone.export', params, con.log);
+}
+
+// Publish console's Stop button. The bridge runs one request at a time per connection, so a
+// cancel message can't reach a publish mid-run — instead kill the xi-tools bridge process and
+// start a fresh one. The running leg's bridgeCall rejects with "bridge disconnected", which the
+// caller reports as cancelled once `onStopped` has flagged it. Stopping mid-write can leave the
+// DAT partial, so confirm with a clear warning first.
+function wirePublishStop(con, onStopped) {
+  let stopped = false;
+  con.onStop(async () => {
+    if (stopped) return;
+    const ok = await showXiDlg({
+      title: 'Stop Publish?',
+      body: 'Stopping mid-publish can leave the map broken. Republish or reset to fix it.\n\n'
+        + 'Stop the publish now?',
+      okText: 'Stop Publish',
+      cancelText: 'Keep Publishing',
+      showCancel: true,
+      danger: true,
+    });
+    if (!ok || stopped) return;
+    stopped = true;
+    onStopped();
+    con.log('\n⏹ Stop requested — killing the xi-tools bridge…');
+    _bridgeRestarting = true;
+    let back = false;
+    try { back = await restartBridge(); }
+    catch (e) { con.log(`✗ Bridge restart failed: ${e?.message || e}`); }
+    finally { _bridgeRestarting = false; }
+    if (back) con.log('✓ Bridge restarted.');
+    else if (bridgeOnline()) con.log('✗ No desktop shell to restart the bridge from — the publish will run to the end.');
+    else notifyBridgeOffline(true);
+  });
 }
 
 
@@ -3832,40 +3866,20 @@ async function applyToGame() {
   const con = openConsole('Publish → ' + name);
   setStatus('Publishing to game…');
 
-  // ── Stop button: cancel the in-flight publish leg ──
-  // Stopping mid-write can leave the DAT reverted/partial, so confirm with a clear warning
-  // first. On confirm, send a cancel for the active leg's request id — the backend trips its
-  // cooperative checkpoint and the leg's bridgeCall rejects with a PublishCancelled error.
-  let activePublishId = null;
   let publishStopped = false;
-  con.onStop(async () => {
-    if (publishStopped) return;
-    const ok = await showXiDlg({
-      title: 'Stop Publish?',
-      body: 'Stopping mid-publish can leave the map broken. Republish or reset to fix it.\n\n'
-        + 'Stop the publish now?',
-      okText: 'Stop Publish',
-      cancelText: 'Keep Publishing',
-      showCancel: true,
-      danger: true,
-    });
-    if (!ok || publishStopped) return;
-    publishStopped = true;
-    con.log('\n⏹ Stop requested — cancelling at the next checkpoint…');
-    bridgeCancel(activePublishId);
-  });
-  // Record the active leg's request id; if a Stop was already confirmed before this leg
-  // started (e.g. during the GLB upload), cancel it the moment it registers.
-  const trackLeg = (id) => { activePublishId = id; if (publishStopped) bridgeCancel(id); };
+  wirePublishStop(con, () => { publishStopped = true; });
 
   // Upload browser-picked GLBs once — both legs read them from the shared workspace.
   try { await uploadGlbAssets(snap); }
-  catch (e) { con.done('✗ Upload failed: ' + e.message, false); setStatus(`Publish failed: ${e.message}`, true); return; }
+  catch (e) {
+    if (publishStopped) { con.done('⏹ Publish cancelled before the DAT was touched.', false); setStatus('Publish cancelled.', true); return; }
+    con.done('✗ Upload failed: ' + e.message, false); setStatus(`Publish failed: ${e.message}`, true); return;
+  }
 
   // ── Standard leg ──
   let stdR;
   try {
-    stdR = await runPublishLeg(currentZoneUrl, snap, con, { label: 'Standard Zone', onStart: trackLeg });
+    stdR = await runPublishLeg(currentZoneUrl, snap, con, { label: 'Standard Zone' });
   } catch (e) {
     if (isPublishCancel(publishStopped, e)) {
       con.done('⏹ Publish cancelled — the zone DAT may be in a bad/partial state. '
@@ -3924,7 +3938,7 @@ async function applyToGame() {
   if (alsoHd && !publishStopped) {
     con.log('');   // blank spacer between sections
     try {
-      const hdR = await runPublishLeg(hdUrlFor(currentZoneUrl), snap, con, { hd: true, label: 'HD Zone', onStart: trackLeg });
+      const hdR = await runPublishLeg(hdUrlFor(currentZoneUrl), snap, con, { hd: true, label: 'HD Zone' });
       CACHE_BUST = Date.now();
       const hd = publishStats(hdR);
       con.log(`✓ Published → ${hd.out}\n- ${hd.stats}\n`);
@@ -3952,6 +3966,11 @@ async function applyToGame() {
     }
   }
 
+  if (publishStopped) {   // stopped after the standard leg finished — its follow-up steps were cut off
+    con.done('⏹ Publish stopped — the Standard zone is published; the steps after it were skipped.', false);
+    setStatus('Publish stopped after the Standard zone.', true);
+    return;
+  }
   const hdWord = alsoClone ? 'HD (cloned)' : 'HD';
   const hdFailWord = alsoClone ? 'HD clone' : 'HD';
   const hdNote = hdActive ? (hdOk ? ` + ${hdWord}` : ` (${hdFailWord} failed)`) : '';
@@ -3986,27 +4005,11 @@ async function publishHdOnly() {
   const name = (currentZoneUrl || '').split(/[\\/]/).pop();
   const con = openConsole('Publish HD → ' + name);
   setStatus('Publishing to HD zone…');
-  let activePublishId = null;
   let publishStopped = false;
-  con.onStop(async () => {
-    if (publishStopped) return;
-    const ok = await showXiDlg({
-      title: 'Stop Publish?',
-      body: 'Stopping mid-publish can leave the map broken. Republish or reset to fix it.\n\n'
-        + 'Stop the publish now?',
-      okText: 'Stop Publish',
-      cancelText: 'Keep Publishing',
-      showCancel: true,
-      danger: true,
-    });
-    if (!ok || publishStopped) return;
-    publishStopped = true;
-    con.log('\n⏹ Stop requested — cancelling at the next checkpoint…');
-    bridgeCancel(activePublishId);
-  });
+  wirePublishStop(con, () => { publishStopped = true; });
   try {
     await uploadGlbAssets(snap);
-    const r = await runPublishLeg(hdUrlFor(currentZoneUrl), snap, con, { hd: true, label: 'HD Zone', onStart: (id) => { activePublishId = id; if (publishStopped) bridgeCancel(id); } });
+    const r = await runPublishLeg(hdUrlFor(currentZoneUrl), snap, con, { hd: true, label: 'HD Zone' });
     CACHE_BUST = Date.now();
     const { out, stats } = publishStats(r);
     con.done(`✓ Published → ${out}\n- ${stats}`);
