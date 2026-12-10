@@ -36,7 +36,7 @@ export let changeSeq = 0;
 // Signature tracking
 export let lastSavedSig = '';
 export let lastSavedHadContent = false;
-export const _changeSig = (snap) => JSON.stringify([snap.placements, snap.vfx, snap.markers, snap.textPlanes, snap.collisions, snap.visibility, snap.locks, snap.categorySets, snap.categories, snap.stripInteractions, snap.footsteps, snap.meshTints, snap.meshTags]);
+export const _changeSig = (snap) => JSON.stringify([snap.placements, snap.vfx, snap.markers, snap.textPlanes, snap.collisions, snap.visibility, snap.locks, snap.categorySets, snap.categories, snap.stripInteractions, snap.footsteps, snap.weather, snap.meshTints, snap.meshTags]);
 export function setLastSavedSig(s, hadContent = false) { lastSavedSig = s; lastSavedHadContent = hadContent; }
 export function markSaved(snap) { const s = snap || snapshotChanges(); lastSavedSig = _changeSig(s); lastSavedHadContent = snapshotHasContent(s); }
 
@@ -289,6 +289,7 @@ export function snapshotChanges() {
   if (Object.keys(_deps.getMusicChanges()).length) out.music = { ..._deps.getMusicChanges() };   // zone BGM slot changes (DB-bound)
   if (_deps.getStripInteractions().length) out.stripInteractions = [..._deps.getStripInteractions()];   // remove 0x36 sub-areas/zone-lines on Publish
   if (_deps.getFootstepSourceZone()) out.footsteps = { sourceZone: _deps.getFootstepSourceZone() };
+  if (_deps.getWeatherSourceZone()) out.weather = { sourceZone: _deps.getWeatherSourceZone() };   // donor zone's weat subtree + zone_weather row, copied on Publish
   const meshTints = snapshotMeshTints();   // per-model colour tints, baked into vertex colours on Publish
   if (meshTints) out.meshTints = meshTints;
   const meshTags = snapshotMeshTags();     // per-model renderer tags (VanaCore); {} = remove them all
@@ -296,7 +297,7 @@ export function snapshotChanges() {
   return out;
 }
 export const snapshotHasContent = (s) =>
-  !!(s && ((s.placements && s.placements.length) || (s.vfx && s.vfx.length) || (s.markers && s.markers.length) || (s.textPlanes && s.textPlanes.length) || (s.collisions && s.collisions.length) || (s.sounds && s.sounds.length) || (s.mobs && s.mobs.length) || (s.music && Object.keys(s.music).length) || (s.stripInteractions && s.stripInteractions.length) || s.footsteps?.sourceZone || (s.meshTints && Object.keys(s.meshTints).length) || s.meshTags));
+  !!(s && ((s.placements && s.placements.length) || (s.vfx && s.vfx.length) || (s.markers && s.markers.length) || (s.textPlanes && s.textPlanes.length) || (s.collisions && s.collisions.length) || (s.sounds && s.sounds.length) || (s.mobs && s.mobs.length) || (s.music && Object.keys(s.music).length) || (s.stripInteractions && s.stripInteractions.length) || s.footsteps?.sourceZone || s.weather?.sourceZone || (s.meshTints && Object.keys(s.meshTints).length) || s.meshTags));
 
 
 // The bridge's per-zone workspace key for a zone URL (mirrors xi_bridge._zone_rel + _zone_key):
@@ -317,6 +318,8 @@ export async function loadChangesFromJson(data, label, { recordHistory = true, c
   _deps.clearZoneBgmKey(); _deps.renderZoneMusic();
   _deps.setFootstepSourceZone((data && data.footsteps && typeof data.footsteps === 'object') ? (data.footsteps.sourceZone || '') : '');
   _deps.syncFootstepSourceUI();
+  _deps.setWeatherSourceZone((data && data.weather && typeof data.weather === 'object') ? (data.weather.sourceZone || '') : '');
+  _deps.syncWeatherSourceUI();
   loadMeshTints(data?.meshTints);   // per-model colour tints: zone-level like footsteps, so before the early-outs
   loadMeshTags(data?.meshTags);     // per-model renderer tags, the same
   // "Remove sub-areas + zone lines" is a zone-level flag (restored even if it's the only change,
@@ -345,7 +348,7 @@ export async function loadChangesFromJson(data, label, { recordHistory = true, c
   // Drop only literal same-instance double-records (same uid + TRS); distinct overlapping copies
   // (same xiId group, own uid) are real objects and survive. See dedupePlacementAdds.
   const plRecs = dedupePlacementAdds(plIn);
-  if (!plRecs.length && !fxIn.length && !markersIn.length && !collisionsIn.length && !textPlanesIn.length && !_deps.getFootstepSourceZone() && !meshTintCount() && !meshTagCount()) { _deps.setStatus(`load: no changes in ${label}`, true); return; }
+  if (!plRecs.length && !fxIn.length && !markersIn.length && !collisionsIn.length && !textPlanesIn.length && !_deps.getFootstepSourceZone() && !_deps.getWeatherSourceZone() && !meshTintCount() && !meshTagCount()) { _deps.setStatus(`load: no changes in ${label}`, true); return; }
 
   const jsonZone = (data?.zone || '').replace(/^game\//, '');
   const curZone = (_deps.getCurrentZoneUrl() || '').replace(/^game\//, '');
@@ -831,9 +834,9 @@ export async function loadChangesFromJson(data, label, { recordHistory = true, c
   }
 
   if (!ops.length && !markersIn.length && !collisionsIn.length && !textPlanesIn.length) {
-    if (_deps.getFootstepSourceZone() || meshTintCount() || meshTagCount()) {
+    if (_deps.getFootstepSourceZone() || _deps.getWeatherSourceZone() || meshTintCount() || meshTagCount()) {
       _deps.updateChangesUI();
-      _deps.setStatus(`load: ${_deps.getFootstepSourceZone() ? 'footstep source' : meshTintCount() ? 'colour tints' : 'tags'} restored from ${label}`);
+      _deps.setStatus(`load: ${_deps.getFootstepSourceZone() ? 'footstep source' : _deps.getWeatherSourceZone() ? 'weather source' : meshTintCount() ? 'colour tints' : 'tags'} restored from ${label}`);
       return;
     }
     _deps.setStatus(`load: nothing applied${skipped.length ? ` — ${skipped.length} skipped` : ''}`, true);

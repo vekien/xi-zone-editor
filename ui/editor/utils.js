@@ -84,10 +84,12 @@ export function publishStats(r) {
   const p = (r && r.placements) || {};
   const v = (r && r.vfx) || {};
   const f = (r && r.footsteps) || {};
+  const w = (r && r.weather) || {};
   const extra = [p.meshes_removed ? `${p.meshes_removed} mesh-rm` : '',
                  p.textures_removed ? `${p.textures_removed} tex-rm` : '',
                  p.collision_tris ? `${p.collision_tris} col-tris` : '',
                  f.copied ? `${f.copied} footstep-sfx` : '',
+                 w.envs ? `${(w.weathers || []).length} weather (${w.envs} env)` : '',
                  v.removed ? `${v.removed} vfx-rm` : '',
                  v.added ? `${v.added} vfx-add` : '',
                  v.skipped ? `${v.skipped} vfx-skip` : ''].filter(Boolean).join(', ');

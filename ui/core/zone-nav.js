@@ -337,6 +337,7 @@ export async function refreshCustomZones() {
     const currentZoneUrl = _deps.getCurrentZoneUrl();
     if (currentZoneUrl) sel.value = currentZoneUrl;
     _deps.populateFootstepSourceZones();
+    _deps.populateWeatherSourceZones();
     _deps.updateDeleteZoneBtn?.();
     renderPinnedZones?.();
     _deps.applyClearCollisionPolicy?.();
@@ -375,6 +376,7 @@ export async function populateZones() {
     }
     await refreshCustomZones();
     _deps.populateFootstepSourceZones();
+    _deps.populateWeatherSourceZones();
     const customZonesData = _deps.getCustomZonesData();
     const inRetail = lastZone && zones.find((z) => z.path === lastZone);
     const inCustom = lastZone && customZonesData.find((z) => z.path === lastZone);

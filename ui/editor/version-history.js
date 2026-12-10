@@ -129,6 +129,11 @@ export async function viewVersionChanges(n) {
       lines.push(`  ~  Source zone: ${_zoneNameForPath(ch.footsteps.sourceZone)}`);
     }
 
+    if (ch.weather?.sourceZone) {
+      lines.push('', 'Weather', SEP);
+      lines.push(`  ~  Source zone: ${_zoneNameForPath(ch.weather.sourceZone)}`);
+    }
+
     const con = openConsole(`Changes — v${n}`);
     con.log(lines.length ? lines.join('\n').trimStart() : '(no changes recorded for this version)');
     con.done('');

@@ -1080,6 +1080,12 @@
           <label class="check"><input type="checkbox" id="toggle-sky" /> Skybox</label>
           <label class="check"><input type="checkbox" id="toggle-sky-scaled" /> Skybox Scaled to Zone</label>
         </div>
+        <div class="panel-block">
+          <label class="panel-block-label" title="Copy another zone's sky, lighting, fog and weather rotation into this zone on Publish. Rain, snow and other weather particles are not copied."><span class="material-symbols-outlined panel-block-icon">routine</span>Weather</label>
+          <select id="weather-source-zone">
+            <option value="">Keep DAT as-is</option>
+          </select>
+        </div>
         <input id="sky-filter" class="list-search" type="text" placeholder="search sky…" />
         <ul class="skylist" id="skylist"></ul>
       </div>

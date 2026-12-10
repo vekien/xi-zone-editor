@@ -1,6 +1,6 @@
 // ── core/player-marker.js ────────────────────────────────────────────────────
 // Player spawn marker, spawn-warning heuristic, detail panels for markers /
-// collision / sounds, footstep source UI, and mob-spawn DB writer.
+// collision / sounds, footstep + weather source UI, and mob-spawn DB writer.
 // Extracted from main.js. Call initPlayerMarker(refs) once at startup.
 
 import * as THREE from 'three';
@@ -72,11 +72,10 @@ export function updateSoundDetailsPanel() {
   if (sdetNote) sdetNote.style.display = added ? '' : 'none';
 }
 
-// ── Footstep source UI ────────────────────────────────────────────────────────
-export function populateFootstepSourceZones() {
-  const footstepSourceZoneEl = _R.getEl('footstep-source-zone');
+// ── Source-zone pickers (footsteps, weather) ─────────────────────────────────
+// Both are "copy this from another zone on Publish" selects over the same zone list.
+function populateSourceZoneSelect(footstepSourceZoneEl, footstepSourceZone) {
   if (!footstepSourceZoneEl) return;
-  const footstepSourceZone = _R.getFootstepSourceZone();
   const zonesData = _R.getZonesData();
   const customZonesData = _R.getCustomZonesData();
   const current = footstepSourceZoneEl.value || footstepSourceZone || '';
@@ -129,10 +128,24 @@ export function populateFootstepSourceZones() {
   }
 }
 
+export function populateFootstepSourceZones() {
+  populateSourceZoneSelect(_R.getEl('footstep-source-zone'), _R.getFootstepSourceZone());
+}
+
 export function syncFootstepSourceUI() {
   populateFootstepSourceZones();
   const footstepSourceZoneEl = _R.getEl('footstep-source-zone');
   if (footstepSourceZoneEl) footstepSourceZoneEl.value = _R.getFootstepSourceZone() || '';
+}
+
+export function populateWeatherSourceZones() {
+  populateSourceZoneSelect(_R.getEl('weather-source-zone'), _R.getWeatherSourceZone());
+}
+
+export function syncWeatherSourceUI() {
+  populateWeatherSourceZones();
+  const el = _R.getEl('weather-source-zone');
+  if (el) el.value = _R.getWeatherSourceZone() || '';
 }
 
 // ── Mob spawn DB writer ───────────────────────────────────────────────────────

@@ -180,6 +180,7 @@ import {
   initPlayerMarker, refreshPlayerMarker, playerSpawnInfo, spawnWarningMessage, updateSpawnWarning,
   syncFootstepSourceUI, updateMarkerDetailsPanel, updateSoundDetailsPanel,
   updateCollisionDetailsPanel, writeMobSpawns, populateFootstepSourceZones,
+  populateWeatherSourceZones, syncWeatherSourceUI,
 } from './core/player-marker.js';
 import {
   initZoneEffects, buildRuntimeZoneEffects, buildPlainVfxMeshes, buildSurfaceEffects,
@@ -208,6 +209,7 @@ const vfxcountEl = document.getElementById('vfxcount');
 const soundlistEl = document.getElementById('soundlist');
 const soundcountEl = document.getElementById('soundcount');
 const footstepSourceZoneEl = document.getElementById('footstep-source-zone');
+const weatherSourceZoneEl = document.getElementById('weather-source-zone');
 const markerlistEl = document.getElementById('markerlist');
 const markercountEl = document.getElementById('markercount');
 const textlistEl = document.getElementById('textlist');
@@ -873,6 +875,7 @@ let parsed = null;    // parseZone() result for the current zone (meshes, placem
 let templates = null; // Map<name, entries[]> built by buildMeshTemplates() — needed for cross-zone paste
 // subAreaGroup, subAreaState, subAreaPlaceholders, stripInteractions — moved to subarea.js (imported above)
 let footstepSourceZone = '';      // publishable: donor zone for fses 0x3D footstep sound pointers
+let weatherSourceZone = '';       // publishable: donor zone for the weat subtree (sky, lighting, fog) + zone_weather row
 let hovered = null;
 let hoveredIconNode = null;   // VFX/SFX icon currently under the cursor (for mouse-over highlight)
 let keyTablesPromise = null;  // FFXiMain.dll key tables, fetched once
@@ -1217,7 +1220,7 @@ async function loadZone(url, { baseDat = (getMode() === 'base'), hd = (getMode()
   if (zoneRoot) { scene.remove(zoneRoot); disposeSubtree(zoneRoot); }
   clearZoneVfxSystem();
   clearZoneAnimations();
-  placements = []; placementGroups = []; placementSet.clear(); selectedSet.clear(); deletedEntries.clear(); addedEntries.clear(); skyGroup = null; resetMarkerGroup(); vfxIconGroup = null; setCollisionGroup(null); setCollisionMaterial(null); setCollisionPrimGroup(null); getCollisionPrimMaterials().length = 0; navmeshGroup = null; navmeshMaterial = null; navmeshNavFile = null; currentCompanionDats = null; playerMarkerGroup = null; playerSpawn = null; selected = null; animatedTextures = []; emittedEffects = []; waterTints = []; parsed = null; templates = null; resetSubAreaState(); footstepSourceZone = ''; syncFootstepSourceUI();
+  placements = []; placementGroups = []; placementSet.clear(); selectedSet.clear(); deletedEntries.clear(); addedEntries.clear(); skyGroup = null; resetMarkerGroup(); vfxIconGroup = null; setCollisionGroup(null); setCollisionMaterial(null); setCollisionPrimGroup(null); getCollisionPrimMaterials().length = 0; navmeshGroup = null; navmeshMaterial = null; navmeshNavFile = null; currentCompanionDats = null; playerMarkerGroup = null; playerSpawn = null; selected = null; animatedTextures = []; emittedEffects = []; waterTints = []; parsed = null; templates = null; resetSubAreaState(); footstepSourceZone = ''; syncFootstepSourceUI(); weatherSourceZone = ''; syncWeatherSourceUI();
   objlistEl.innerHTML = ''; selectionEl.textContent = 'nothing selected';
 
   let keyTables, datBuf;
@@ -1607,6 +1610,13 @@ footstepSourceZoneEl?.addEventListener('change', () => {
     ? `Footsteps will publish from ${zoneNameForPath(footstepSourceZone)}`
     : 'Footstep source cleared — DAT will be left as-is');
 });
+weatherSourceZoneEl?.addEventListener('change', () => {
+  weatherSourceZone = weatherSourceZoneEl.value || '';
+  updateChangesUI();
+  setStatus(weatherSourceZone
+    ? `Weather will publish from ${zoneNameForPath(weatherSourceZone)}`
+    : 'Weather source cleared — DAT will be left as-is');
+});
 
 // ── PLAYER spawn marker + publish guard ─────────────────────────────────────
 // Reads the character's saved position (chars.pos_x/y/z) for the charid in the
@@ -1760,8 +1770,9 @@ function updateChangesUI() {
   const musicEntries = Object.keys(musicChanges);
   const stripCount = stripActive() ? 1 : 0;
   const footstepCount = footstepSourceZone ? 1 : 0;
+  const weatherCount = weatherSourceZone ? 1 : 0;
   const tintCount = meshTintCount() + meshTagCount();
-  const total = list.length + markers.length + musicEntries.length + stripCount + footstepCount + tintCount;
+  const total = list.length + markers.length + musicEntries.length + stripCount + footstepCount + weatherCount + tintCount;
   changesBadge.textContent = total;
   changesBadge.classList.toggle('hidden', total === 0);
   if (exportJsonBtn) exportJsonBtn.disabled = total === 0;
@@ -1802,9 +1813,10 @@ function updateChangesUI() {
   // "Remove sub-areas + zone lines" — a single zone-level entry, shown when unfiltered.
   const showStrip = stripCount && !cfType && (!needle || 'sub-areas zone lines'.includes(needle));
   const showFootsteps = footstepCount && !cfType && (!needle || 'footsteps footstep source sound sfx'.includes(needle));
+  const showWeather = weatherCount && (!cfType || cfType === 'SKY') && (!needle || 'weather sky source lighting fog'.includes(needle));
   const tintRows = (!cfType || cfType === 'OBJECT') ? [...meshTintChangeRows(needle), ...meshTagChangeRows(needle)] : [];   // per-model colour tints + renderer tags
 
-  if (!filteredList.length && !filteredMarkers.length && !filteredMusic.length && !showStrip && !showFootsteps && !tintRows.length) {
+  if (!filteredList.length && !filteredMarkers.length && !filteredMusic.length && !showStrip && !showFootsteps && !showWeather && !tintRows.length) {
     changesList.innerHTML = '<div class="empty">No changes match the current filter</div>';
     return;
   }
@@ -1826,6 +1838,19 @@ function updateChangesUI() {
     row.querySelector('.change-strip-undo')?.addEventListener('click', () => {
       footstepSourceZone = '';
       syncFootstepSourceUI();
+      updateChangesUI();
+    });
+    changesList.appendChild(row);
+  }
+
+  if (showWeather) {
+    const row = document.createElement('div');
+    row.className = 'change-strip-row';
+    row.innerHTML = `<span class="tag tag-type">SKY</span> Weather from ${zoneNameForPath(weatherSourceZone)} `
+      + `<button class="change-strip-undo" title="Do not copy this zone's weather on Publish">clear</button>`;
+    row.querySelector('.change-strip-undo')?.addEventListener('click', () => {
+      weatherSourceZone = '';
+      syncWeatherSourceUI();
       updateChangesUI();
     });
     changesList.appendChild(row);
@@ -3919,6 +3944,13 @@ async function applyToGame() {
   const { out, stats } = publishStats(stdR);
   const verLine = (stdR && stdR.version && stdR.version.version) ? `\n- Version v${stdR.version.version}` : '';
   con.log(`✓ Published → ${out}\n- ${stats}${verLine}\n`);
+  // "Weather from <zone>": what the copy replaced, and whether the server's rotation followed.
+  if (stdR && stdR.weather) {
+    const w = stdR.weather;
+    con.log(`  ↳ Weather from ${zoneNameForPath('game/' + w.sourceZone)} — ${(w.weathers || []).join(', ')}; `
+      + `environments ${w.was?.envs ?? 0} (${w.was?.outdoor ?? 0} outdoor) → ${w.envs} (${w.outdoor} outdoor)`
+      + `${w.db ? `\n  ↳ Rotation: ${w.db}` : ''}`);
+  }
   // Building-interior (sub-room) DATs written this publish get their own line each.
   if (stdR && Array.isArray(stdR.subAreas)) {
     for (const s of stdR.subAreas) {
@@ -5230,6 +5262,7 @@ initPlayerMarker({
   getCustomZonesData:      () => customZonesData,
   getAddedEntries:         () => addedEntries,
   getFootstepSourceZone:   () => footstepSourceZone,
+  getWeatherSourceZone:    () => weatherSourceZone,
   getPlayerMarkerGroup:    () => playerMarkerGroup,
   setPlayerMarkerGroup:    (v) => { playerMarkerGroup = v; },
   getPlayerSpawn:          () => playerSpawn,
@@ -5297,6 +5330,7 @@ initZoneNav({
   openContextMenu,
   ensureEventsLoaded,
   populateFootstepSourceZones,
+  populateWeatherSourceZones,
   updateHdUI,
   updateMakeTemplateBtn,
   ensureZoneMusic,
@@ -5642,6 +5676,8 @@ initChangesTracker({
   renderZoneMusic,
   getFootstepSourceZone:      () => footstepSourceZone,
   setFootstepSourceZone:      (v) => { footstepSourceZone = v; },
+  getWeatherSourceZone:       () => weatherSourceZone,
+  setWeatherSourceZone:       (v) => { weatherSourceZone = v; },
   getStripInteractions:       () => stripInteractions,
   glbOriginOf,
   setStatus,
@@ -5677,6 +5713,7 @@ initChangesTracker({
   restoreVisibilityOverrides,
   autoGroupXiEffects,
   syncFootstepSourceUI,
+  syncWeatherSourceUI,
   setStripInteractions,
   syncStripVisual,
   collectMarkerChanges,
