@@ -2980,6 +2980,14 @@ function showNewZoneSuccess(r) {
       + `- Recorded as ${r.action} in ${r.manifest}\n`
       + `- Later Publishes of this zone update it. Restore Original puts the mog house back.`);
     setStatus(`${h.name} (model ${h.model}) now loads ${zoneLabel}`);
+    // Done: close the box and say so. The console window keeps the build log.
+    panel.classList.remove('open');
+    const where = [targets.includes('dir') ? `the game install (the original is kept as \`${h.dat}.base\`)` : '',
+                   targets.includes('pivot') ? 'the DATs folder' : ''].filter(Boolean).join(' and ');
+    xi_alert('Mog House Replaced',
+      `${h.name} (model ${h.model}) now loads ${zoneLabel}.\n\nWritten to ${where}.\n\n`
+      + `You only do this once: every Publish of this zone updates the mog house too. `
+      + `Restore Original, in the same box, puts the mog house back.`);
   }));
   restoreBtn?.addEventListener('click', () => run(restoreBtn, 'Restoring…', 'Restore Mog House', async (h, con) => {
     con.log(`━━ Restore Mog House ━━`);
@@ -2990,6 +2998,11 @@ function showNewZoneSuccess(r) {
       ? `✓ ${h.name} is back to its original model (the install's .base restored, the DATs folder's copy removed)`
       : `${h.name} was not replaced by this project — nothing to restore`);
     setStatus(r?.removed ? `${h.name} is back to its original model` : `${h.name} was not replaced`);
+    if (r?.removed) {
+      panel.classList.remove('open');
+      xi_alert('Mog House Restored', `${h.name} (model ${h.model}) is back to its original model.\n\n`
+        + `Publishes of the zone no longer reach it.`);
+    }
   }));
   window.openMogHousePanel = async function openMogHousePanel() {
     if (!panel) return;
