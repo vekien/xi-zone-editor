@@ -191,6 +191,7 @@
         <button class="submenu-parent" title="Package and template tools"><span class="material-symbols-outlined">inventory_2</span>Package Changes<span class="submenu-arrow material-symbols-outlined">chevron_right</span></button>
         <div class="submenu">
           <button id="menu-make-template" data-action="make-template" data-bridge title="Package this Published zone into a reusable template bundle (zone + event + dialog + npc DATs) stored in the workspaces repo"><span class="material-symbols-outlined">library_add</span>Make Template</button>
+          <button data-action="mog-house" data-bridge title="Put this zone's model in place of a mog house's (model 256 is Jeuno's), so players who enter that mog house get this zone. Recorded in the project's dats.json; Restore Original puts the mog house back."><span class="material-symbols-outlined">home</span>Replace a Mog House</button>
           <button data-action="package-changes" data-bridge title="Open the Package wizard: pick which of this project's edited zones to bundle, then zip their game + HD DATs into one deployable package (workspaces/packages/&lt;project&gt;.zip) matching the client's override-DAT folder layout."><span class="material-symbols-outlined">folder_zip</span>Package Project</button>
         </div>
       </div>
@@ -1606,8 +1607,36 @@
           <label class="nz-label" for="dupz-name">Zone Name</label>
           <input id="dupz-name" type="text" class="nz-input" placeholder="e.g. My Zone (Copy)" autocomplete="off" />
         </div>
+        <div class="nz-row" id="dupz-settings-row" style="display:none">
+          <label class="nz-label" for="dupz-settings-zone">Settings From</label>
+          <select id="dupz-settings-zone" class="nz-input" title="The zone the copy takes its server settings, weather rotation, events, dialogue and NPC list from"></select>
+          <div class="nz-hint">This DAT has no zone id of its own (a <b>mog house</b> or room), so it has no server settings to copy. The new zone takes its settings, weather rotation, events, dialogue and NPC list from the zone picked here. The model stays this DAT's.</div>
+        </div>
         <div class="nz-footer">
           <button id="dupz-create" class="nz-create-btn">Duplicate</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Replace a Mog House dialog -->
+    <div class="modal" id="mogh-panel">
+      <div class="modal-bar">
+        <span class="modal-title">Replace a Mog House</span>
+        <button class="modal-close" data-close="mogh-panel" title="Close">×</button>
+      </div>
+      <div class="modal-body nz-body">
+        <div class="nz-hint">Puts <b>this zone's model</b>, as it is in the game now, in place of a mog house's. Everyone who enters that mog house gets this zone. The mog house keeps its own events, dialogue and moogle, and later Publishes of this zone update it.</div>
+        <div class="nz-row">
+          <label class="nz-label" for="mogh-house">Mog House</label>
+          <select id="mogh-house" class="nz-input"></select>
+          <div class="nz-hint" id="mogh-state"></div>
+        </div>
+        <div class="nz-row" id="mogh-pivot-row" style="display:none">
+          <label class="check"><input type="checkbox" id="mogh-pivot" checked /> Also write the DATs folder (FFXI_PIVOT_DIR)</label>
+        </div>
+        <div class="nz-footer cat-footer">
+          <button id="mogh-restore" class="dz-cancel-btn" title="Take the project's model back out of this mog house: the original goes back">Restore Original</button>
+          <button id="mogh-install" class="nz-create-btn">Replace</button>
         </div>
       </div>
     </div>

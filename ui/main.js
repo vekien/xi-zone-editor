@@ -2544,6 +2544,7 @@ if (fileBtn && fileMenu) {
         case 'new':            openNewZonePanel(); break;
         case 'make-template':  openMakeTemplatePanel(); break;
         case 'duplicate':      openDuplicateZonePanel(); break;
+        case 'mog-house':      openMogHousePanel(); break;
         case 'load':        jsonFileInput?.click(); break;
         case 'import':          importGlbViaPicker(); break;
         case 'import-sound':    document.getElementById('cb-sound-file')?.click(); break;
@@ -2829,17 +2830,35 @@ function showNewZoneSuccess(r) {
   const panel     = document.getElementById('dupz-panel');
   const nameEl    = document.getElementById('dupz-name');
   const createBtn = document.getElementById('dupz-create');
+  const settingsRow = document.getElementById('dupz-settings-row');
+  const settingsEl  = document.getElementById('dupz-settings-zone');
+  // A mog house's city, as the zone its copy starts from (the picker can change it).
+  const MOG_HOUSE_CITY = { 20: 243, 21: 230, 22: 234, 23: 238, 45: 230, 46: 234, 47: 238 };
+  const fillSettingsZones = () => {
+    if (!settingsEl) return;
+    const zones = [...(typeof customZonesData !== 'undefined' ? customZonesData : []),
+                   ...(typeof zonesData !== 'undefined' ? zonesData : [])]
+      .filter((z) => z && z.id != null)
+      .sort((a, b) => (a.name || '').localeCompare(b.name || ''));
+    settingsEl.innerHTML = '';
+    for (const z of zones) settingsEl.add(new Option(`${z.name || 'Zone'} — zone ${z.id}`, String(z.id)));
+    const house = (currentZoneUrl || '').match(/game\/ROM\/1\/(\d+)\.DAT$/i);
+    const city = house && MOG_HOUSE_CITY[+house[1]];
+    if (city != null && zones.some((z) => z.id === city)) settingsEl.value = String(city);
+  };
   createBtn?.addEventListener('click', async () => {
     if (!bridgeOnline()) { setStatus('Duplicate needs the backend — run via `xi gui zone`', true); return; }
+    if (!currentZoneUrl) { setStatus('Load a zone first', true); return; }
     const zoneId = currentZoneId();
-    if (!zoneId) { setStatus('Cannot determine current zone ID — load a zone first', true); return; }
+    const settingsZoneId = zoneId ? null : parseInt(settingsEl?.value || '', 10);
+    if (!zoneId && !Number.isFinite(settingsZoneId)) { setStatus('Pick the zone to take the settings from', true); return; }
     const name = nameEl?.value.trim() || '';
     createBtn.disabled = true;
     createBtn.textContent = 'Duplicating…';
     try {
       const r = await bridgeCall('zone.duplicate', {
         zone: currentZoneUrl,
-        sourceZoneId: zoneId,
+        ...(zoneId ? { sourceZoneId: zoneId } : { settingsZoneId }),
         name,
       });
       if (!r?.datUrl) throw new Error('no datUrl in response');
@@ -2848,7 +2867,9 @@ function showNewZoneSuccess(r) {
       if (selEl) selEl.value = r.datUrl;
       panel.classList.remove('open');
       loadZone(r.datUrl);
-      setStatus(`Zone ${r.zoneId} "${r.name}" created (duplicated from zone ${r.sourceZoneId})`);
+      setStatus(r.sourceDat
+        ? `Zone ${r.zoneId} "${r.name}" created (model of ${r.sourceDat}, settings of zone ${r.sourceZoneId})`
+        : `Zone ${r.zoneId} "${r.name}" created (duplicated from zone ${r.sourceZoneId})`);
     } catch (e) {
       setStatus(`zone duplicate failed: ${e.message}`, true);
     } finally {
@@ -2863,11 +2884,109 @@ function showNewZoneSuccess(r) {
       const entry = (typeof zonesData !== 'undefined' && zonesData.find((z) => z.path === currentZoneUrl))
                  || (typeof customZonesData !== 'undefined' && customZonesData.find((z) => z.path === currentZoneUrl));
       if (nameEl) nameEl.value = entry?.name ? `${entry.name} (Copy)` : '';
+      const needsSettings = !!currentZoneUrl && !currentZoneId();
+      if (settingsRow) settingsRow.style.display = needsSettings ? '' : 'none';
+      if (needsSettings) fillSettingsZones();
       panel.classList.add('open');
       bringToFront(panel);
       nameEl?.focus();
       nameEl?.select();
     }
+  };
+}
+
+// ── Replace a Mog House dialog ───────────────────────────────────────────────
+// The open zone's model in place of a mog house's (zone.installMogHouse: a `copy` action in
+// the project's dats.json). The list says what stands in for each mog house now.
+{
+  const panel      = document.getElementById('mogh-panel');
+  const houseEl    = document.getElementById('mogh-house');
+  const stateEl    = document.getElementById('mogh-state');
+  const pivotRow   = document.getElementById('mogh-pivot-row');
+  const pivotEl    = document.getElementById('mogh-pivot');
+  const installBtn = document.getElementById('mogh-install');
+  const restoreBtn = document.getElementById('mogh-restore');
+  let houses = [];
+  const picked = () => houses.find((h) => h.dat === houseEl?.value);
+  const syncState = () => {
+    const h = picked();
+    if (stateEl) {
+      stateEl.textContent = !h ? ''
+        : h.here ? 'This zone is in place of it now. Replace again to update it.'
+        : h.installed ? `Replaced now: ${h.description}.`
+        : 'Original model.';
+    }
+    if (restoreBtn) restoreBtn.disabled = !h?.installed;
+    const own = h && currentZoneUrl === 'game/' + h.dat;
+    if (installBtn) {
+      installBtn.disabled = !h || own;
+      installBtn.title = own ? "This is that mog house's own model: edit it and Publish" : '';
+    }
+  };
+  const refresh = async (keep) => {
+    const r = await bridgeCall('zone.mogHouses', { zone: currentZoneUrl });
+    houses = r?.houses || [];
+    if (houseEl) {
+      houseEl.innerHTML = '';
+      for (const h of houses) {
+        const mark = h.here ? '  (this zone)' : h.installed ? '  (replaced)' : '';
+        houseEl.add(new Option(`${h.name} — model ${h.model} — ${h.dat.replace(/\.DAT$/i, '')}${mark}`, h.dat));
+      }
+      if (keep && houses.some((h) => h.dat === keep)) houseEl.value = keep;
+    }
+    if (pivotRow) pivotRow.style.display = r?.pivot ? '' : 'none';
+    syncState();
+  };
+  houseEl?.addEventListener('change', syncState);
+  const run = async (btn, busy, fn) => {
+    if (!bridgeOnline()) { setStatus('This needs the backend — run via `xi gui zone`', true); return; }
+    const h = picked();
+    if (!h) return;
+    const label = btn.textContent;
+    btn.disabled = true;
+    btn.textContent = busy;
+    try {
+      await fn(h);
+    } catch (e) {
+      setStatus(`Mog house: ${e.message}`, true);
+    } finally {
+      btn.textContent = label;
+      try { await refresh(h.dat); } catch { syncState(); }
+    }
+  };
+  installBtn?.addEventListener('click', () => run(installBtn, 'Replacing…', async (h) => {
+    if (!currentZoneUrl) { setStatus('Load a zone first', true); return; }
+    const entry = (typeof zonesData !== 'undefined' && zonesData.find((z) => z.path === currentZoneUrl))
+               || (typeof customZonesData !== 'undefined' && customZonesData.find((z) => z.path === currentZoneUrl));
+    const r = await bridgeCall('zone.installMogHouse', {
+      zone: currentZoneUrl,
+      house: h.dat,
+      name: entry?.name || '',
+      publishPivot: !!(pivotEl?.checked && pivotRow?.style.display !== 'none'),
+    });
+    if (!r?.ok) throw new Error(r?.error || 'build failed');
+    const where = (r.targets || []).includes('pivot') ? 'the game and the DATs folder' : 'the game';
+    setStatus(`${h.name} (model ${h.model}) now loads this zone, in ${where}`);
+  }));
+  restoreBtn?.addEventListener('click', () => run(restoreBtn, 'Restoring…', async (h) => {
+    const r = await bridgeCall('zone.restoreMogHouse', { house: h.dat });
+    const warn = (r?.warnings || []).join('; ');
+    setStatus(r?.removed ? `${h.name} is back to its original model${warn ? ` (${warn})` : ''}` : `${h.name} was not replaced`, !!warn);
+  }));
+  window.openMogHousePanel = async function openMogHousePanel() {
+    if (!panel) return;
+    closeFileMenu();
+    if (!bridgeOnline()) { setStatus('Replace a Mog House needs the backend — run via `xi gui zone`', true); return; }
+    if (!currentZoneUrl) { setStatus('Load the zone to put in the mog house first', true); return; }
+    try {
+      await refresh(houseEl?.value);
+    } catch (e) {
+      setStatus(`Mog houses: ${e.message}`, true);
+      return;
+    }
+    if (pivotEl) pivotEl.checked = loadSetting('publishCutscenesToPivot', true);
+    panel.classList.add('open');
+    bringToFront(panel);
   };
 }
 
@@ -3950,6 +4069,12 @@ async function applyToGame() {
     con.log(`  ↳ Weather from ${zoneNameForPath('game/' + w.sourceZone)} — ${(w.weathers || []).join(', ')}; `
       + `environments ${w.was?.envs ?? 0} (${w.was?.outdoor ?? 0} outdoor) → ${w.envs} (${w.outdoor} outdoor)`
       + `${w.db ? `\n  ↳ Rotation: ${w.db}` : ''}`);
+  }
+  // A zone that stands in for a mog house: the publish went there too.
+  if (stdR && Array.isArray(stdR.mogHouses)) {
+    for (const m of stdR.mogHouses) {
+      con.log(m.ok ? `  ↳ Mog house: ${m.name} updated` : `  ✗ Mog house${m.name ? ` ${m.name}` : ''} not updated: ${m.error || 'build failed'}`);
+    }
   }
   // Building-interior (sub-room) DATs written this publish get their own line each.
   if (stdR && Array.isArray(stdR.subAreas)) {
