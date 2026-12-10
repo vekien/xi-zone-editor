@@ -7,6 +7,9 @@ cd /d "%ROOT%"
 call :ensure_rc
 if errorlevel 1 goto :error
 
+call :ensure_cargo
+if errorlevel 1 goto :error
+
 if not exist "ui\node_modules" (
     echo Installing frontend dependencies ^(one-time^)...
     pushd ui
@@ -63,3 +66,19 @@ if exist "%SDK_BIN%" (
 
 echo ERROR: RC.EXE not found. Install Visual Studio C++ workload / Windows SDK.
 exit /b 1
+
+:ensure_cargo
+REM rustup puts cargo in %USERPROFILE%\.cargo\bin and adds that to the user PATH. Run it
+REM to test, not `where`: with a stray quote in the system PATH, `where` still finds what
+REM comes after the quote but cmd cannot run it. Putting the folder first gets round both
+REM that and a window whose PATH predates Rust.
+cargo --version >nul 2>&1
+if not errorlevel 1 exit /b 0
+set "CARGO_BIN=%USERPROFILE%\.cargo\bin"
+if defined CARGO_HOME set "CARGO_BIN=%CARGO_HOME%\bin"
+if not exist "%CARGO_BIN%\cargo.exe" (
+    echo ERROR: cargo not found. Install the Rust toolchain ^(https://rustup.rs^), then open a new window.
+    exit /b 1
+)
+set "PATH=%CARGO_BIN%;%PATH%"
+exit /b 0
