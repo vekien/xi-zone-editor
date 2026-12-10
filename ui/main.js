@@ -2209,7 +2209,7 @@ const exportJsonBtn = document.querySelector('[data-action="export-json"]');
 let cfType = '', cfSrc = '', cfOp = '', cfSearch = '';
 const settingsPanel = document.getElementById('settings-panel');
 const helpPanel = document.getElementById('help-panel');
-[changesPanel, settingsPanel, helpPanel, document.getElementById('perf-panel'), document.getElementById('assets-panel'), document.getElementById('database-panel'), document.getElementById('new-zone-panel'), document.getElementById('delete-zone-panel'), document.getElementById('reset-done-panel'), document.getElementById('version-panel'), document.getElementById('xi-dialog-panel'), document.getElementById('evt-dialog-modal'), document.getElementById('evt-zone-peek-modal'), document.getElementById('category-modal'), document.getElementById('manage-groups-modal'), document.getElementById('make-template-panel'), document.getElementById('cs-author-modal'), document.getElementById('cs-create-event-modal'), document.getElementById('title-modal')].forEach((m) => m && makeDraggable(m));
+[changesPanel, settingsPanel, helpPanel, document.getElementById('perf-panel'), document.getElementById('assets-panel'), document.getElementById('database-panel'), document.getElementById('new-zone-panel'), document.getElementById('delete-zone-panel'), document.getElementById('reset-done-panel'), document.getElementById('version-panel'), document.getElementById('xi-dialog-panel'), document.getElementById('evt-dialog-modal'), document.getElementById('evt-zone-peek-modal'), document.getElementById('category-modal'), document.getElementById('manage-groups-modal'), document.getElementById('make-template-panel'), document.getElementById('dupz-panel'), document.getElementById('mogh-panel'), document.getElementById('cs-author-modal'), document.getElementById('cs-create-event-modal'), document.getElementById('title-modal')].forEach((m) => m && makeDraggable(m));
 { // "Add to Category" modal
   const catModal = document.getElementById('category-modal');
   const newIn = document.getElementById('cat-new');
@@ -2938,40 +2938,58 @@ function showNewZoneSuccess(r) {
     syncState();
   };
   houseEl?.addEventListener('change', syncState);
-  const run = async (btn, busy, fn) => {
+  // Each action reports in the console window, like a Publish: what it is doing, the
+  // backend's build log, and a closing line that says what was written and where.
+  const run = async (btn, busy, title, fn) => {
     if (!bridgeOnline()) { setStatus('This needs the backend — run via `xi gui zone`', true); return; }
     const h = picked();
     if (!h) return;
     const label = btn.textContent;
     btn.disabled = true;
     btn.textContent = busy;
+    const con = openConsole(`${title} → ${h.name}`);
     try {
-      await fn(h);
+      await fn(h, con);
     } catch (e) {
-      setStatus(`Mog house: ${e.message}`, true);
+      con.done(`✗ ${title} failed: ${e.message}`, false);
+      setStatus(`${title} failed: ${e.message}`, true);
     } finally {
       btn.textContent = label;
       try { await refresh(h.dat); } catch { syncState(); }
     }
   };
-  installBtn?.addEventListener('click', () => run(installBtn, 'Replacing…', async (h) => {
-    if (!currentZoneUrl) { setStatus('Load a zone first', true); return; }
+  installBtn?.addEventListener('click', () => run(installBtn, 'Replacing…', 'Replace a Mog House', async (h, con) => {
+    if (!currentZoneUrl) throw new Error('load a zone first');
     const entry = (typeof zonesData !== 'undefined' && zonesData.find((z) => z.path === currentZoneUrl))
                || (typeof customZonesData !== 'undefined' && customZonesData.find((z) => z.path === currentZoneUrl));
+    const zoneLabel = entry?.name || currentZoneUrl.replace(/^game(-hd)?\//, '');
+    con.log(`━━ Replace a Mog House ━━`);
+    con.log(`${h.name} (model ${h.model}, ${h.dat}) ← ${zoneLabel} (${currentZoneUrl.replace(/^game(-hd)?\//, '')})…`);
     const r = await bridgeCall('zone.installMogHouse', {
       zone: currentZoneUrl,
       house: h.dat,
       name: entry?.name || '',
       publishPivot: !!(pivotEl?.checked && pivotRow?.style.display !== 'none'),
-    });
+    }, con.log);
+    if (r?.log) con.log(r.log);
     if (!r?.ok) throw new Error(r?.error || 'build failed');
-    const where = (r.targets || []).includes('pivot') ? 'the game and the DATs folder' : 'the game';
-    setStatus(`${h.name} (model ${h.model}) now loads this zone, in ${where}`);
+    const targets = r.targets || [];
+    con.done(`✓ ${h.name} (model ${h.model}) now loads ${zoneLabel}\n`
+      + (targets.includes('dir') ? `- Game install: ${h.dat} written (the original is kept as ${h.dat}.base)\n` : '')
+      + (targets.includes('pivot') ? `- DATs folder (FFXI_PIVOT_DIR): ${h.dat} written\n` : '')
+      + `- Recorded as ${r.action} in ${r.manifest}\n`
+      + `- Later Publishes of this zone update it. Restore Original puts the mog house back.`);
+    setStatus(`${h.name} (model ${h.model}) now loads ${zoneLabel}`);
   }));
-  restoreBtn?.addEventListener('click', () => run(restoreBtn, 'Restoring…', async (h) => {
-    const r = await bridgeCall('zone.restoreMogHouse', { house: h.dat });
-    const warn = (r?.warnings || []).join('; ');
-    setStatus(r?.removed ? `${h.name} is back to its original model${warn ? ` (${warn})` : ''}` : `${h.name} was not replaced`, !!warn);
+  restoreBtn?.addEventListener('click', () => run(restoreBtn, 'Restoring…', 'Restore Mog House', async (h, con) => {
+    con.log(`━━ Restore Mog House ━━`);
+    con.log(`${h.name} (model ${h.model}, ${h.dat}): putting the original model back…`);
+    const r = await bridgeCall('zone.restoreMogHouse', { house: h.dat }, con.log);
+    for (const w of r?.warnings || []) con.log(`⚠ ${w}`);
+    con.done(r?.removed
+      ? `✓ ${h.name} is back to its original model (the install's .base restored, the DATs folder's copy removed)`
+      : `${h.name} was not replaced by this project — nothing to restore`);
+    setStatus(r?.removed ? `${h.name} is back to its original model` : `${h.name} was not replaced`);
   }));
   window.openMogHousePanel = async function openMogHousePanel() {
     if (!panel) return;
