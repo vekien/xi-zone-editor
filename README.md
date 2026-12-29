@@ -69,7 +69,9 @@ the app starts for you on first launch.
 
 - Baked collision (0x1C MZB) overlay coloured by wall / terrain type with a triangle wireframe; isolate the baked or the authored collision
 - Author collision as boxes, planes, or meshes extracted from any object — wall / floor, terrain type, camera blocking and subdivision — baked into the DAT on Publish
-- Strip or reset baked collision; replace a zone's whole collision mesh from an OBJ
+- The zone's own collision goes with the object it belongs to when you move, rotate, scale or delete it
+- Click red collision to select its object, invisible walls included, then remove that patch or all of the object's collision; undo it, or restore it from Changes
+- Reset baked collision for the whole zone, kept on every Publish until you restore it; replace a zone's whole collision mesh from an OBJ
 - Navmesh overlay and one-click **Generate** (Recast bake through xi-tools)
 - Player spawn marker read live from the database, with a spawn check before Publish
 

@@ -184,6 +184,24 @@ canvas.tint-picking { cursor: crosshair !important; }
   color: #e8a25a;
 }
 .tags-details .tags-msg:empty { display: none; }
+/* An object's own baked collision */
+.objcol-details .objcol-btns {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.objcol-details button {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: #cfe9f0;
+  background: #2a3942;
+}
+.objcol-details button:hover {
+  background: #34474f;
+  color: #fff;
+}
+.objcol-details button .material-symbols-outlined { font-size: 15px; }
 /* Text-plane inspector */
 .textplane-details textarea {
   width: 100%;

@@ -166,6 +166,7 @@ import {
   glbWorkspaceKey, glbFilePathOf,
 } from './core/glb-import.js';
 import { initMeshTint, bindMeshTints, meshTintCount, meshTintChangeRows, markMeshTintsPublished, updateTintPanel } from './core/mesh-tint.js';
+import { initObjectCollision, resetObjectCollision, bindObjectCollision, refreshCollisionOverlay, pickBakedCollision, setZoneCollisionCleared, zoneCollisionCleared, objectCollisionCount, objectCollisionChangeRows, updateObjectCollisionPanel } from './core/object-collision.js';
 import { initMeshTags, bindMeshTags, meshTagCount, meshTagChangeRows, markMeshTagsPublished, updateTagsPanel } from './core/mesh-tags.js';
 import {
   initObjectList, buildObjectList, openContextMenu, hideRowContextMenu,
@@ -1114,8 +1115,9 @@ async function _loadNavmesh(url) {
 // Build (or rebuild) the translucent 0x1C MZB collision overlay from parsed collision
 // geometry and attach it to zoneRoot. Factored out of loadZone so a Publish can re-run it
 // (reloadCollisionOverlay) without a full zone reload. Honours the current show/opacity
-// state. Verts are raw FFXI world coords; the zoneRoot correction negates Y. Not pickable.
-function buildCollisionOverlay(collision) {
+// state. Verts are raw FFXI world coords; the zoneRoot correction negates Y. `records` are the
+// same DAT's placements: they say whose collision it is (see core/object-collision.js).
+function buildCollisionOverlay(collision, records) {
   if (!collision || !zoneRoot) return;
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.BufferAttribute(collision.positions, 3));
@@ -1127,18 +1129,23 @@ function buildCollisionOverlay(collision) {
   });
   setCollisionMaterial(mat); // so the opacity slider can adjust it live
   const cmesh = new THREE.Mesh(geo, mat);
-  cmesh.raycast = () => {}; // overlay only — never intercept clicks
+  cmesh.raycast = () => {}; // never in the general raycast (hover, drops); clicks ask pickBakedCollision
   const _cg = new THREE.Group(); _cg.name = 'collision'; setCollisionGroup(_cg);
   _cg.add(cmesh);
-  // Always-on pure-black triangle wireframe on top of the fill (WireframeGeometry = every
-  // triangle edge, not just the creases EdgesGeometry keeps; depth-tested so it's occluded).
-  const cwire = new THREE.LineSegments(
-    new THREE.WireframeGeometry(geo),
-    new THREE.LineBasicMaterial({ color: 0x000000 }));
+  // Always-on pure-black triangle wireframe on top of the fill (depth-tested so it's occluded).
+  // It draws the fill's own vertices, so it follows the edits the fill does.
+  const wgeo = new THREE.BufferGeometry();
+  wgeo.setAttribute('position', geo.attributes.position);
+  const edges = new Uint32Array(collision.positions.length / 3 * 2);
+  for (let v = 0, k = 0; k < edges.length; v += 3) for (const o of [0, 1, 1, 2, 2, 0]) edges[k++] = v + o;
+  wgeo.setIndex(new THREE.BufferAttribute(edges, 1));
+  const cwire = new THREE.LineSegments(wgeo, new THREE.LineBasicMaterial({ color: 0x000000 }));
+  cwire.frustumCulled = false;   // its bounds aren't kept up with the edits; the fill's are
   cwire.raycast = () => {};
   _cg.add(cwire);
   _cg.visible = showCollision;
   zoneRoot.add(_cg);
+  bindObjectCollision(collision, records, geo);
 }
 
 // Re-fetch + re-parse the (just-rewritten) DAT and rebuild ONLY the collision overlay, so
@@ -1147,16 +1154,17 @@ function buildCollisionOverlay(collision) {
 // so the served DAT is the published one). Scoped to collision → selection/camera/undo survive.
 async function reloadCollisionOverlay() {
   if (!zoneRoot || !currentZoneUrl) return;
-  let collision;
+  let collision, records;
   try {
     const [buf, kt] = await Promise.all([
       fetch(datUrl(currentZoneUrl)).then((r) => { if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.arrayBuffer(); }),
       getKeyTables(),
     ]);
-    collision = parseZone(buf, kt).collision;
+    ({ collision, placements: records } = parseZone(buf, kt));
   } catch (e) { console.error('[publish] collision reload failed', e); return; }
   const _cgOld = getCollisionGroup(); if (_cgOld) { zoneRoot.remove(_cgOld); disposeSubtree(_cgOld); setCollisionGroup(null); setCollisionMaterial(null); }
-  buildCollisionOverlay(collision);
+  if (collision) { buildCollisionOverlay(collision, records); applyIsolateCollision(); }
+  else bindObjectCollision(null, records, null);
 }
 
 // Fetch a zone DAT's bytes. With baseDat, fetch the pristine `<dat>.base` backup
@@ -1250,6 +1258,7 @@ async function loadZone(url, { baseDat = (getMode() === 'base'), hd = (getMode()
   const texMap = buildTextures(textures); // FFXI name -> three.js DataTexture (same keys)
   templates = buildMeshTemplates(meshes, texMap);
   bindMeshTints(templates, meshes, { base: baseDat });   // per-model colour tints (restored with the change-set)
+  resetObjectCollision();                                // collision removed object by object (restored with the change-set)
   bindMeshTags(datBuf, templates);                       // per-model renderer tags (the DAT's own, then the change-set's)
 
   // FFXI is left-handed; convert to display space: 180° about X (quaternion x,y,z,w = 1,0,0,0)
@@ -1281,13 +1290,16 @@ async function loadZone(url, { baseDat = (getMode() === 'base'), hd = (getMode()
   document.getElementById('obj-collision-proxies')?.classList.toggle('active', showCollisionProxies);
   document.getElementById('obj-far-lod')?.classList.toggle('active', showFarLod);
   document.getElementById('obj-subareas')?.classList.toggle('active', showSubAreas);
+  // Invisible walls (Hazhalm's hw01 round each ledge) are placements with collision and no mesh.
+  // They get an empty object, so clicking their red finds something to remove or move.
+  const ownsCollision = new Set((collision?.patches || []).map((c) => c.owner));
   for (const p of plc) {
     const resolved = resolveMeshName(p.meshId, meshes);
-    if (!resolved) continue;
+    if (!resolved && !(p.meshId && ownsCollision.has(p.index))) continue;
     // Mark the mesh placed whatever its class, so hiding every instance of it
     // doesn't resurrect it in the unplaced-at-the-origin pass below.
-    placedNames.add(resolved);
-    const node = instantiate(templates, resolved);
+    if (resolved) placedNames.add(resolved);
+    const node = resolved ? instantiate(templates, resolved) : new THREE.Group();
     // Decompose the TRS into position/quaternion/scale (matrixAutoUpdate stays on) so
     // TransformControls can edit it. The root-correction lives on the parent, so the
     // node's *local* values equal the raw FFXI placement. rotation.order = ZYX matches
@@ -1299,7 +1311,7 @@ async function loadZone(url, { baseDat = (getMode() === 'base'), hd = (getMode()
     node.userData.placement = p;
     // Classify: collision-only proxy (+0x40 draw distance 1.0), far copy of
     // richer geometry, or a sub-area's own set. Each has its own OBJECTS toggle.
-    const kind = isCollisionPlacement(p) ? 'collision'
+    const kind = !resolved || isCollisionPlacement(p) ? 'collision'
       : farCopies.has(resolved) ? 'farlod'
         : p.fileIdLink ? 'subarea' : null;
     if (kind === 'collision') node.visible = showCollisionProxies;
@@ -1360,7 +1372,8 @@ async function loadZone(url, { baseDat = (getMode() === 'base'), hd = (getMode()
   // Player-collision mesh (0x1C MZB) — a translucent debug overlay, off by
   // default, toggled in Settings. Verts are raw FFXI world coords; the zoneRoot
   // correction negates Y so it lines up with everything else. Not pickable.
-  if (collision) buildCollisionOverlay(collision);
+  if (collision) buildCollisionOverlay(collision, plc);
+  else bindObjectCollision(null, plc, null);
 
   // Server navmesh overlay — fetched async, never blocks zone rendering.
   _loadNavmesh(url);
@@ -1521,7 +1534,7 @@ function deleteSelected() {
     if (selected && !isLocked(selected)) transform.attach(selected.node); else transform.detach();
     if (!selected) selectionEl.textContent = 'nothing selected';
     rebuildSelectionOutline(); updateSelectionReadout(); updateSelectionOutline();
-    updateMarkerDetailsPanel(); updateGlbDetailsPanel(); updateCollisionDetailsPanel(); updateSoundDetailsPanel(); updateTintPanel(); updateTagsPanel();
+    updateMarkerDetailsPanel(); updateGlbDetailsPanel(); updateCollisionDetailsPanel(); updateSoundDetailsPanel(); updateTintPanel(); updateTagsPanel(); updateObjectCollisionPanel();
     buildObjectList();
   };
   const restore = () => {
@@ -1541,7 +1554,7 @@ function deleteSelected() {
     selected = states[states.length - 1].entry;
     if (selected && !isLocked(selected)) transform.attach(selected.node); else transform.detach();
     rebuildSelectionOutline(); updateSelectionReadout(); updateSelectionOutline();
-    updateMarkerDetailsPanel(); updateGlbDetailsPanel(); updateCollisionDetailsPanel(); updateSoundDetailsPanel(); updateTintPanel(); updateTagsPanel();
+    updateMarkerDetailsPanel(); updateGlbDetailsPanel(); updateCollisionDetailsPanel(); updateSoundDetailsPanel(); updateTintPanel(); updateTagsPanel(); updateObjectCollisionPanel();
   };
 
   remove();
@@ -1764,6 +1777,7 @@ function applyClearCollisionPolicy() {
 }
 
 function updateChangesUI() {
+  refreshCollisionOverlay();   // the red overlay follows every edit
   if (!changesBadge) return;
   const list = collectChanges();
   const markers = collectMarkerChanges();
@@ -1772,7 +1786,8 @@ function updateChangesUI() {
   const footstepCount = footstepSourceZone ? 1 : 0;
   const weatherCount = weatherSourceZone ? 1 : 0;
   const tintCount = meshTintCount() + meshTagCount();
-  const total = list.length + markers.length + musicEntries.length + stripCount + footstepCount + weatherCount + tintCount;
+  const collisionCount = objectCollisionCount();
+  const total = list.length + markers.length + musicEntries.length + stripCount + footstepCount + weatherCount + tintCount + collisionCount;
   changesBadge.textContent = total;
   changesBadge.classList.toggle('hidden', total === 0);
   if (exportJsonBtn) exportJsonBtn.disabled = total === 0;
@@ -1815,8 +1830,9 @@ function updateChangesUI() {
   const showFootsteps = footstepCount && !cfType && (!needle || 'footsteps footstep source sound sfx'.includes(needle));
   const showWeather = weatherCount && (!cfType || cfType === 'SKY') && (!needle || 'weather sky source lighting fog'.includes(needle));
   const tintRows = (!cfType || cfType === 'OBJECT') ? [...meshTintChangeRows(needle), ...meshTagChangeRows(needle)] : [];   // per-model colour tints + renderer tags
+  const collisionRows = (!cfType || cfType === 'COLLISION') ? objectCollisionChangeRows(needle) : [];
 
-  if (!filteredList.length && !filteredMarkers.length && !filteredMusic.length && !showStrip && !showFootsteps && !showWeather && !tintRows.length) {
+  if (!collisionRows.length && !filteredList.length && !filteredMarkers.length && !filteredMusic.length && !showStrip && !showFootsteps && !showWeather && !tintRows.length) {
     changesList.innerHTML = '<div class="empty">No changes match the current filter</div>';
     return;
   }
@@ -1856,7 +1872,7 @@ function updateChangesUI() {
     changesList.appendChild(row);
   }
 
-  for (const row of tintRows) changesList.appendChild(row);
+  for (const row of [...collisionRows, ...tintRows]) changesList.appendChild(row);
 
   if (filteredList.length) {
     const table = document.createElement('table');
@@ -1975,7 +1991,7 @@ async function exportChanges() {
 async function exportCommands() {
   const { placements, vfx } = getChanges();
   const plc = placements.filter((c) => c.name);
-  if (!plc.length && !vfx.length) { await xi_alert('Export', 'No changes to export.'); return; }
+  if (!plc.length && !vfx.length && !objectCollisionCount()) { await xi_alert('Export', 'No changes to export.'); return; }
   const zoneVal = document.getElementById('zone').value;
   // Strip the "game/" junction prefix to get a plain ROM/x/y.DAT path for the CLI.
   const datPath = zoneVal.replace(/^game\//, '');
@@ -2033,6 +2049,8 @@ async function exportCommands() {
     for (const c of plcDelete) lines.push(`xi zone object delete ${datPath} ${c.name}`);
     lines.push('');
   }
+  // No single command does this one: it goes with the JSON change-set.
+  if (objectCollisionCount()) lines.push('# Removed collision is not listed here: export JSON and run `xi zone import-json` for it.', '');
   const vfxRemove = vfx.filter((c) => c.op === 'remove' && c.id);
   const vfxModify = vfx.filter((c) => c.op === 'modify' && c.id);
   const vfxAdd    = vfx.filter((c) => c.op === 'add' && (c.id || c.source_id));
@@ -4258,32 +4276,20 @@ async function resetCollision() {
     if (!selected) { selectionEl.textContent = 'nothing selected'; clearSelectionOutline(); updateSelectionOutline(); }
   }
   rebuildSelectionOutline(); updateSelectionReadout(); updateSelectionOutline();
-  updateMarkerDetailsPanel(); updateGlbDetailsPanel(); updateCollisionDetailsPanel(); updateSoundDetailsPanel(); updateTintPanel(); updateTagsPanel();
+  updateMarkerDetailsPanel(); updateGlbDetailsPanel(); updateCollisionDetailsPanel(); updateSoundDetailsPanel(); updateTintPanel(); updateTagsPanel(); updateObjectCollisionPanel();
   clearHistory();
   buildObjectList();
   updateChangesUI();
   setStatus(`Removed ${prims.length} collision primitive${prims.length === 1 ? '' : 's'}.`);
 }
 
-// Menu > Reset > Reset Baked Collision — `zone.clearCollision`: strip the zone's OWN baked
-// collision mesh (the 0x1C geometry that shipped in the DAT) while leaving every placement,
-// including your collision primitives, alone. Writes the DAT in place; Reset Zone restores the
-// pristine bytes from the .base backup.
-async function resetBakedCollision() {
-  if (!bridgeOnline()) { setStatus('Reset Baked Collision needs the backend — run the editor via `xi gui zone`', true); return; }
-  if (!currentZoneUrl) { setStatus('Load a zone first', true); return; }
-  if (!await xi_confirm('Reset Baked Collision',
-    "Strips the collision mesh baked into this zone's DAT — the walls and floors the zone "
-    + 'shipped with. Collision primitives you placed are not touched, and neither is any other '
-    + 'geometry.\n\nOnly Reset Zone (restore from .base) undoes this. Continue?', 'Reset')) return;
-  setStatus('Clearing baked collision…');
-  try {
-    const r = await bridgeCall('zone.clearCollision', { zone: currentZoneUrl });
-    CACHE_BUST = Date.now();            // the DAT was rewritten on disk → bypass the browser cache
-    await reloadCollisionOverlay();     // scoped rebuild: scene, selection, and undo all survive
-    const n = (r && r.removed) || 0;
-    setStatus(`Baked collision cleared — removed ${n} mesh${n === 1 ? '' : 'es'}.`);
-  } catch (e) { setStatus(`Reset Baked Collision failed: ${e.message}`, true); }
+// Menu > Reset > Reset Baked Collision: take the zone's OWN collision (the 0x1C geometry that
+// shipped in the DAT) out, leaving every placement and collision primitive alone. A tracked
+// change like any other: undoable, listed under Changes, and written by every Publish.
+function resetBakedCollision() {
+  if (!currentZoneUrl || !zoneRoot) { setStatus('Load a zone first', true); return; }
+  if (zoneCollisionCleared()) { setStatus('The zone\'s own collision is already removed. Restore it from Changes.'); return; }
+  setZoneCollisionCleared(true);
 }
 
 // Success popup after a Reset completes — a centred modal like the New Zone dialog.
@@ -5546,6 +5552,8 @@ initSelection({
   isLocked,
   isInitAnchor,
   isWorldPickable,
+  pickBakedCollision,
+  bakedCollisionIsolated: () => isolateBaked && !isCleanMode() && hasBakedCollisionOverlay(),
   groupForPlacement,
   placementsInGroup,
   toPlacement,
@@ -5555,7 +5563,7 @@ initSelection({
   openContextMenu,
   updateSpawnWarning,
   updateMarkerDetailsPanel,
-  updateGlbDetailsPanel: () => { updateGlbDetailsPanel(); updateTintPanel(); updateTagsPanel(); },
+  updateGlbDetailsPanel: () => { updateGlbDetailsPanel(); updateTintPanel(); updateTagsPanel(); updateObjectCollisionPanel(); },
   updateCollisionDetailsPanel,
   updateSoundDetailsPanel,
   updateSfxPlayUI,
@@ -5593,6 +5601,17 @@ initMeshTags({
   isInitAnchor,
   select, focusSelected,
   updateChangesUI, setStatus,
+});
+
+// The zone's baked collision, object by object: selection panel → Object Collision.
+initObjectCollision({
+  getPlacements:  () => placements,
+  getSelectedSet: () => selectedSet,
+  isAdded:        (p) => addedEntries.has(p),
+  isLocked, trsMatrix,
+  select, focusSelected,
+  updateChangesUI, setStatus,
+  publishResets:  () => publishReset,
 });
 
 canvas.addEventListener('pointerdown', onPointerDown);

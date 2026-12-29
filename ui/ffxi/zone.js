@@ -457,8 +457,11 @@ function decodeCollision(bytes, dv, section) {
   const pairsOff = u32at(dv, cb + 0x0C);
   const sectionEnd = section.start + section.size;
 
+  const transformsOff = u32at(dv, cb + 0x14);
+
   const positions = [];
   const colors = [];
+  const patches = [];                               // one per (transform, mesh), in vertex order
   const seen = new Set();                           // dedup (transform,mesh) instances
   let p = ds + pairsOff;
   for (let g = 0; g < pairCount; g++) {
@@ -480,6 +483,8 @@ function decodeCollision(bytes, dv, section) {
       const posOff = ds + u32at(dv, mp + 0x00);
       const idxOff = ds + u32at(dv, mp + 0x08);
       const triCount = dv.getUint16(mp + 0x0C, true);
+      const start = positions.length / 3;
+      const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
 
       for (let t = 0; t < triCount; t++) {
         const rec = idxOff + t * 8;
@@ -498,13 +503,21 @@ function decodeCollision(bytes, dv, section) {
                          m[1] * x + m[5] * y + m[9] * z + m[13],
                          m[2] * x + m[6] * y + m[10] * z + m[14]);
           colors.push(col[0], col[1], col[2]);
+          lo[0] = Math.min(lo[0], x); lo[1] = Math.min(lo[1], y); lo[2] = Math.min(lo[2], z);
+          hi[0] = Math.max(hi[0], x); hi[1] = Math.max(hi[1], y); hi[2] = Math.max(hi[2], z);
         }
+      }
+      // A transform's place in the array is the placement it belongs to. `middle` (mesh space)
+      // names the patch in a change-set: same rule as xi_collision.patch_middle.
+      if (triCount) {
+        patches.push({ owner: (matRel - transformsOff) / 0xC0, start, count: triCount * 3,
+          middle: lo.map((v, k) => (v + hi[k]) / 2), at: [m[12], m[13], m[14]] });
       }
     }
     p += 4; // group terminator (zero)
   }
   if (!positions.length) return null;
-  return { positions: new Float32Array(positions), colors: new Float32Array(colors), triCount: positions.length / 9 };
+  return { positions: new Float32Array(positions), colors: new Float32Array(colors), triCount: positions.length / 9, patches };
 }
 
 // ── texture decode (0x20) ───────────────────────────────────────────────────

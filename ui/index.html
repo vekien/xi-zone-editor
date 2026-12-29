@@ -219,7 +219,7 @@
         <div class="submenu">
           <button data-action="reset" data-bridge class="menu-danger" title="Reset this zone to its pristine baseline (xi zone reset) — restores the DAT from its .base backup and clears your pending edits for this zone. Cannot be undone."><span class="material-symbols-outlined">restart_alt</span>Reset Zone</button>
           <button data-action="reset-collision" class="menu-danger" title="Remove all user-placed collision primitives (boxes/planes) from this zone. The zone's original collision mesh is not affected. Cannot be undone."><span class="material-symbols-outlined">layers_clear</span>Reset Collision</button>
-          <button data-action="reset-baked-collision" data-bridge class="menu-danger" title="Strip the zone's baked collision mesh out of the DAT (zone.clearCollision) — the walls and floors that shipped with the zone, not the prims you placed. Writes the DAT directly; Reset Zone restores it from the .base backup. Cannot be undone."><span class="material-symbols-outlined">oven_gen</span>Reset Baked Collision</button>
+          <button data-action="reset-baked-collision" title="Remove the zone's baked collision: the walls and floors that shipped with the zone, not the prims you placed. Undoable, listed under Changes, and kept on every Publish."><span class="material-symbols-outlined">oven_gen</span>Reset Baked Collision</button>
           <button data-action="clear-versions" data-bridge class="menu-danger" title="Delete all published version snapshots for this zone and reset its version counter to v1. Your current scene and saved change-set are not affected. Cannot be undone."><span class="material-symbols-outlined">history_toggle_off</span>Clear Version History</button>
           <button id="menu-delete-zone" data-action="delete-zone" class="menu-danger" title="Permanently delete this custom zone from game files (only available for custom zones 400+)"><span class="material-symbols-outlined">delete_forever</span>Delete Zone</button>
         </div>
@@ -359,6 +359,17 @@
         <input id="tags-input" type="text" spellcheck="false" autocomplete="off" placeholder="mirror, reflect=0.9" title="Words are tags, key=value are properties; separate with commas" />
         <p class="tags-msg" id="tags-msg"></p>
         <p class="spane-hint" id="tags-note"></p>
+      </div>
+
+      <!-- Type-specific: the collision the zone's own DAT gives an object -->
+      <div id="objcol-details" class="sel-section objcol-details">
+        <div class="mdet-head">Object Collision</div>
+        <p class="spane-hint" id="objcol-note"></p>
+        <div class="objcol-btns">
+          <button id="objcol-patch" title="Remove only the highlighted patch, about 4 yalms across"><span class="material-symbols-outlined">grid_off</span>Remove This Patch</button>
+          <button id="objcol-remove" title="The object stays, what blocks the player goes. Kept on Publish."><span class="material-symbols-outlined">layers_clear</span>Remove Collision</button>
+          <button id="objcol-restore" title="Put this object's collision back"><span class="material-symbols-outlined">undo</span>Restore Collision</button>
+        </div>
       </div>
 
       <!-- Type-specific: Text Plane -->

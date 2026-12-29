@@ -46,6 +46,7 @@
 //   tabForEntry(p)      → string
 //   setActiveTab(tab)
 //   openContextMenu(e, buildItems)
+//   pickBakedCollision(raycaster), bakedCollisionIsolated()
 //   updateSpawnWarning()
 //   updateMarkerDetailsPanel()
 //   updateGlbDetailsPanel()
@@ -65,6 +66,7 @@
 //   getMode()           → string
 
 import * as THREE from 'three';
+import { setPickedPatch } from './object-collision.js';
 import { zoneAnimFor, describeZoneAnim } from './zone-animations.js';
 
 // ── outline objects (created in initSelection) ────────────────────────────────
@@ -629,14 +631,29 @@ export function onPointerUp(e) {
   const cinePick = _cineFraming();
   raycaster.setFromCamera(pointer, D.getActiveCamera());
   const hits = raycaster.intersectObject(D.getZoneRoot(), true);
+  const red = cinePick ? null : D.pickBakedCollision(raycaster);   // red collision in front: its owner
+  setPickedPatch(null);
+  const selectRed = () => {
+    select(red.entry, e.shiftKey);
+    if (!e.shiftKey) D.setActiveTab(D.tabForEntry(red.entry));
+    setPickedPatch(red.pick);
+    D.csClearActorSelection();
+  };
   for (const h of hits) {
     const node = D.toPlacement(h.object);
     if (node) {
       const p = D.getPlacements().find((q) => q.node === node);
       if (cinePick && _isRegularObject(p)) continue;   // Fixed Ratio: scenery isn't selectable (fall through to markers behind)
-      if (D.isWorldPickable(p)) { select(p, e.shiftKey); if (!e.shiftKey) D.setActiveTab(D.tabForEntry(p)); D.csClearActorSelection(); return; }
+      if (red && (D.bakedCollisionIsolated() || red.distance <= h.distance + 0.05) && D.isWorldPickable(p)) { selectRed(); return; }
+      if (D.isWorldPickable(p)) {
+        select(p, e.shiftKey); if (!e.shiftKey) D.setActiveTab(D.tabForEntry(p)); D.csClearActorSelection();
+        // Collision rarely matches the surface exactly: its own patch just under it was meant too.
+        if (red?.entry === p && red.distance <= h.distance + 2) setPickedPatch(red.pick);
+        return;
+      }
     }
   }
+  if (red) { selectRed(); return; }
   // Cutscene NPC pick — screen-space proximity (SkinnedMesh bind-pose breaks world raycasting)
   const _csActorsPick = D.getCsActors();
   if (_csActorsPick.length && !D.getCsLetterbox()) {

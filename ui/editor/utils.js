@@ -87,6 +87,10 @@ export function publishStats(r) {
   const w = (r && r.weather) || {};
   const extra = [p.meshes_removed ? `${p.meshes_removed} mesh-rm` : '',
                  p.textures_removed ? `${p.textures_removed} tex-rm` : '',
+                 p.collision_moved ? `${p.collision_moved} col-moved` : '',
+                 p.collision_removed ? `${p.collision_removed} col-rm` : '',
+                 p.collision_patches_removed ? `${p.collision_patches_removed} col-patch-rm` : '',
+                 r?.bakedCollision ? 'zone collision removed' : '',
                  p.collision_tris ? `${p.collision_tris} col-tris` : '',
                  f.copied ? `${f.copied} footstep-sfx` : '',
                  w.envs ? `${(w.weathers || []).length} weather (${w.envs} env)` : '',

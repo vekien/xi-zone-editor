@@ -5,6 +5,7 @@ import { bridgeCall, bridgeOnline } from '../ffxi/bridge.js';
 import { pickGlbSource } from '../core/glb-import.js';
 import { snapshotMeshTints, loadMeshTints, meshTintCount } from '../core/mesh-tint.js';
 import { snapshotMeshTags, loadMeshTags, meshTagCount } from '../core/mesh-tags.js';
+import { objectCollisionOps, loadObjectCollision, objectCollisionCount, zoneCollisionCleared } from '../core/object-collision.js';
 
 // Generator-bound object animation carried by a copied placement (see core/zone-animations.js).
 // Node side: { sourceId, sourceDat, sourceOffset, newId, rotation, rotVelocity, rotationOrder }.
@@ -36,7 +37,7 @@ export let changeSeq = 0;
 // Signature tracking
 export let lastSavedSig = '';
 export let lastSavedHadContent = false;
-export const _changeSig = (snap) => JSON.stringify([snap.placements, snap.vfx, snap.markers, snap.textPlanes, snap.collisions, snap.visibility, snap.locks, snap.categorySets, snap.categories, snap.stripInteractions, snap.footsteps, snap.weather, snap.meshTints, snap.meshTags]);
+export const _changeSig = (snap) => JSON.stringify([snap.placements, snap.vfx, snap.markers, snap.textPlanes, snap.collisions, snap.visibility, snap.locks, snap.categorySets, snap.categories, snap.stripInteractions, snap.footsteps, snap.weather, snap.meshTints, snap.meshTags, snap.clearCollision]);
 export function setLastSavedSig(s, hadContent = false) { lastSavedSig = s; lastSavedHadContent = hadContent; }
 export function markSaved(snap) { const s = snap || snapshotChanges(); lastSavedSig = _changeSig(s); lastSavedHadContent = snapshotHasContent(s); }
 
@@ -91,8 +92,10 @@ export function getChanges() {
     }
     return { op: 'modify', name: c.meshId, instanceName: c.name, pos: c.pos, rot: c.rot, scale: c.scale, ts: c.ts || 0,
       ...(c.from ? { from: c.from } : {}),
+      // Which copy: many placements share a mesh name, and by name alone the backend can't tell.
+      ...(c.index != null ? { index: c.index } : {}),
       // Sub-area routing: present only for building-interior objects → backend applies to that DAT.
-      ...(c.subAreaId != null ? { subAreaId: c.subAreaId, subAreaDat: c.subAreaDat, index: c.index } : {}) };
+      ...(c.subAreaId != null ? { subAreaId: c.subAreaId, subAreaDat: c.subAreaDat } : {}) };
   });
   const vfx = all.filter((c) => c.isEffect && (!c.isSound || c.sourceDat)).map((c) => {
     if (c.op === 'add' && c.sourceDat) return { op: 'add', source_id: c.sourceId, source_offset: c.sourceOffset ?? null, source_dat: c.sourceDat, mesh: c.mesh ?? null, sound: !!c.isSound, pos: c.pos, name: c.name, ts: c.ts || 0,
@@ -285,7 +288,7 @@ export function snapshotChanges() {
   // locks + categorySets are per-user editor view-state, NOT content — they persist
   // separately in editor.json (via saveZoneSetting), and restore from there on load.
   // Keeping them out of the change-set keeps the project's zone-changes.json clean.
-  const out = { zone: _deps.getCurrentZoneUrl(), placements: dedupePlacementAdds(plc.filter((c) => c.name)), vfx: vfx.filter((c) => c.id || c.source_id), markers: markerRecs, textPlanes: _deps.collectTextPlanes(), collisions: collisionRecs, sounds: (sounds || []).filter((c) => c.soundId), mobs: (mobs || []).filter((c) => c.poolid || c.modelid), visibility };
+  const out = { zone: _deps.getCurrentZoneUrl(), placements: [...dedupePlacementAdds(plc.filter((c) => c.name)), ...objectCollisionOps()], vfx: vfx.filter((c) => c.id || c.source_id), markers: markerRecs, textPlanes: _deps.collectTextPlanes(), collisions: collisionRecs, sounds: (sounds || []).filter((c) => c.soundId), mobs: (mobs || []).filter((c) => c.poolid || c.modelid), visibility };
   if (Object.keys(_deps.getMusicChanges()).length) out.music = { ..._deps.getMusicChanges() };   // zone BGM slot changes (DB-bound)
   if (_deps.getStripInteractions().length) out.stripInteractions = [..._deps.getStripInteractions()];   // remove 0x36 sub-areas/zone-lines on Publish
   if (_deps.getFootstepSourceZone()) out.footsteps = { sourceZone: _deps.getFootstepSourceZone() };
@@ -294,10 +297,11 @@ export function snapshotChanges() {
   if (meshTints) out.meshTints = meshTints;
   const meshTags = snapshotMeshTags();     // per-model renderer tags (VanaCore); {} = remove them all
   if (meshTags) out.meshTags = meshTags;
+  if (zoneCollisionCleared()) out.clearCollision = true;   // Reset Baked Collision: none of the zone's own collision on Publish
   return out;
 }
 export const snapshotHasContent = (s) =>
-  !!(s && ((s.placements && s.placements.length) || (s.vfx && s.vfx.length) || (s.markers && s.markers.length) || (s.textPlanes && s.textPlanes.length) || (s.collisions && s.collisions.length) || (s.sounds && s.sounds.length) || (s.mobs && s.mobs.length) || (s.music && Object.keys(s.music).length) || (s.stripInteractions && s.stripInteractions.length) || s.footsteps?.sourceZone || s.weather?.sourceZone || (s.meshTints && Object.keys(s.meshTints).length) || s.meshTags));
+  !!(s && ((s.placements && s.placements.length) || (s.vfx && s.vfx.length) || (s.markers && s.markers.length) || (s.textPlanes && s.textPlanes.length) || (s.collisions && s.collisions.length) || (s.sounds && s.sounds.length) || (s.mobs && s.mobs.length) || (s.music && Object.keys(s.music).length) || (s.stripInteractions && s.stripInteractions.length) || s.footsteps?.sourceZone || s.weather?.sourceZone || (s.meshTints && Object.keys(s.meshTints).length) || s.meshTags || s.clearCollision));
 
 
 // The bridge's per-zone workspace key for a zone URL (mirrors xi_bridge._zone_rel + _zone_key):
@@ -322,6 +326,7 @@ export async function loadChangesFromJson(data, label, { recordHistory = true, c
   _deps.syncWeatherSourceUI();
   loadMeshTints(data?.meshTints);   // per-model colour tints: zone-level like footsteps, so before the early-outs
   loadMeshTags(data?.meshTags);     // per-model renderer tags, the same
+  loadObjectCollision(data);        // collision removed from the zone or from single objects, the same
   // "Remove sub-areas + zone lines" is a zone-level flag (restored even if it's the only change,
   // hence before the early-out below). syncStripVisual re-hides interiors once they finish loading.
   _deps.setStripInteractions(data?.stripInteractions);
@@ -334,6 +339,7 @@ export async function loadChangesFromJson(data, label, { recordHistory = true, c
   // records (op:add + textBaked) entirely, since rebuildTextBakes regenerates them every Publish.
   const textPlanesIn = Array.isArray(data?.textPlanes) ? [...data.textPlanes] : [];
   const plIn = (Array.isArray(data?.placements) ? data.placements : []).filter((rec) => {
+    if (rec.op === 'clear-collision') return false;   // taken by loadObjectCollision above
     if (rec.op === 'add' && rec.textBaked) return false;
     if (rec.op === 'add' && rec.textPlane && rec.glb) {
       const tp = rec.textPlane;
@@ -348,7 +354,7 @@ export async function loadChangesFromJson(data, label, { recordHistory = true, c
   // Drop only literal same-instance double-records (same uid + TRS); distinct overlapping copies
   // (same xiId group, own uid) are real objects and survive. See dedupePlacementAdds.
   const plRecs = dedupePlacementAdds(plIn);
-  if (!plRecs.length && !fxIn.length && !markersIn.length && !collisionsIn.length && !textPlanesIn.length && !_deps.getFootstepSourceZone() && !_deps.getWeatherSourceZone() && !meshTintCount() && !meshTagCount()) { _deps.setStatus(`load: no changes in ${label}`, true); return; }
+  if (!plRecs.length && !fxIn.length && !markersIn.length && !collisionsIn.length && !textPlanesIn.length && !_deps.getFootstepSourceZone() && !_deps.getWeatherSourceZone() && !meshTintCount() && !meshTagCount() && !objectCollisionCount()) { _deps.setStatus(`load: no changes in ${label}`, true); return; }
 
   const jsonZone = (data?.zone || '').replace(/^game\//, '');
   const curZone = (_deps.getCurrentZoneUrl() || '').replace(/^game\//, '');
@@ -365,6 +371,7 @@ export async function loadChangesFromJson(data, label, { recordHistory = true, c
   // Building-interior objects share meshIds/names with the main zone, so they get their own
   // index keyed by (subAreaId, DAT-local index) — a sub-area modify never binds a main-zone object.
   const subByKey = new Map();
+  const mainByIndex = new Map();   // DAT object index → main-zone placement
   for (const p of _deps.getPlacements()) {
     if (p.isEffect) {
       if (p.name && !fxByName.has(p.name)) fxByName.set(p.name, p);
@@ -380,6 +387,8 @@ export async function loadChangesFromJson(data, label, { recordHistory = true, c
       // (zone meshes with no placement record) has no userData.placement, so use
       // the node name directly — it equals the mesh name for those entries.
       const mid = p.node.userData.placement?.meshId ?? p.name;
+      const at = p.node.userData.placement?.index;
+      if (at != null && !addedEntries.has(p)) mainByIndex.set(at, p);
       if (mid) {
         if (!objByMesh.has(mid)) objByMesh.set(mid, p);
         if (!deleteQueues.has(mid)) deleteQueues.set(mid, []);
@@ -388,6 +397,11 @@ export async function loadChangesFromJson(data, label, { recordHistory = true, c
       if (p.name) objByName.set(p.name, p);  // exact instance lookup (e.g. gaitou01.002)
     }
   }
+  // The copy a record was made for, by its DAT index. A mesh name alone is shared by many copies.
+  const byIndex = (rec) => {
+    const e = rec.index != null ? mainByIndex.get(rec.index) : null;
+    return e && (e.node.userData.placement?.meshId ?? e.name) === rec.name ? e : null;
+  };
   const usedFx = new Set();
   const resolveFx = (rec) => {
     let e = rec.name ? fxByName.get(rec.name) : null;     // exact instance match
@@ -637,12 +651,16 @@ export async function loadChangesFromJson(data, label, { recordHistory = true, c
         // to the main-zone maps (a same-named main object must not absorb an interior edit).
         const e = rec.subAreaId != null
           ? subByKey.get(`${rec.subAreaId}::${rec.index}`)
-          : ((rec.instanceName && objByName.get(rec.instanceName)) || objByMesh.get(rec.name));
+          : (byIndex(rec) || (rec.instanceName && objByName.get(rec.instanceName)) || objByMesh.get(rec.name));
         if (!e) { skipped.push(`modify ${rec.name}${rec.subAreaId != null ? ` (SubRoom 0x${Number(rec.subAreaId).toString(16)})` : ''} (not in zone)`); continue; }
         ops.push(makeTransformOp(e.node, rec));
       } else if (rec.op === 'delete') {
         const queue = deleteQueues.get(rec.name);
-        const e = queue?.length ? queue.shift() : null;
+        // Go by the index. Once published, the object is gone from the loaded DAT, and taking the
+        // next copy of the name instead would delete that one on the following Publish.
+        const published = rec.index != null && !mainByIndex.has(rec.index);
+        const e = byIndex(rec) || (!published && queue?.length ? queue[0] : null);
+        if (e && queue) { const q = queue.indexOf(e); if (q >= 0) queue.splice(q, 1); }
         // Missing target → ghost the delete (mirrors the vfx path) so an in-place reload of the
         // post-publish DAT (object already gone) doesn't drop the delete from the change-set.
         ops.push(makeRemoveOp(e || makeGhostDeletedEntry(rec, false), rec.ts));

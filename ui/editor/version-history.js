@@ -86,11 +86,12 @@ export async function viewVersionChanges(n) {
       for (const it of items) lines.push(`  ${labelFn(it)}`);
     }
 
-    const opPrefix = (op) => op === 'add' ? '+' : op === 'delete' || op === 'remove' ? '-' : '~';
+    const opPrefix = (op) => op === 'add' ? '+' : op === 'delete' || op === 'remove' || op === 'clear-collision' ? '-' : '~';
 
     section('Placements', ch.placements, (it) => {
       const label = (it.op === 'modify' ? (it.instanceName || it.name) : it.name) || '(unnamed)';
-      const suffix = it.op === 'modify' ? ' (moved/scaled)' : '';
+      const suffix = it.op === 'modify' ? ' (moved/scaled)'
+        : it.op === 'clear-collision' ? (it.patches ? ` (collision: ${it.patches.length} patch${it.patches.length === 1 ? '' : 'es'})` : ' (collision only)') : '';
       return `${opPrefix(it.op)}  ${label}${suffix}`;
     });
 
@@ -119,9 +120,10 @@ export async function viewVersionChanges(n) {
       for (const slot of slots) lines.push(`  ~  ${slot}`);
     }
 
-    if (ch.stripInteractions && ch.stripInteractions.length) {
+    if ((ch.stripInteractions && ch.stripInteractions.length) || ch.clearCollision) {
       lines.push('', 'Zone Actions', SEP);
-      lines.push('  ~  Remove sub-areas & zone lines');
+      if (ch.stripInteractions?.length) lines.push('  ~  Remove sub-areas & zone lines');
+      if (ch.clearCollision) lines.push('  ~  Remove the zone\'s own collision');
     }
 
     if (ch.footsteps?.sourceZone) {

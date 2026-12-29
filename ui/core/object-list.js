@@ -839,8 +839,8 @@ function makeObjectRow(p) {
     li.appendChild(badge);
   }
   const KIND_BADGE = {
-    collision: ['COLLISION', 'Draw distance 1.0 — the sentinel for collision-only geometry. '
-                           + 'The client never renders this object.'],
+    collision: ['COLLISION', 'Collision only: it has no mesh, or the draw distance of 1.0 that marks '
+                           + 'collision geometry. The client never renders this object.'],
     farlod: ['FAR LOD', 'A cheaper stand-in for richer geometry this zone also places. '
                       + 'The client shows one or the other by region, never both.'],
     subarea: ['SUB-AREA', 'Belongs to a sub-area (+0x50): a shop or inn interior, or in '
